@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.loopstation.audio.AudioIo
 import com.loopstation.audio.LoopEngine
 import com.loopstation.audio.Quantize
+import com.loopstation.audio.TrackState
 import com.loopstation.data.AudioImport
 import com.loopstation.data.Storage
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,24 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
     fun updateStretchImport(on: Boolean) {
         stretchImport = on
         prefs.edit().putBoolean("stretchImport", on).apply()
+    }
+
+    /** Mode multi-pistes : montre la seconde banque (pistes 6 à 10). */
+    var multiTrack by mutableStateOf(prefs.getBoolean("multiTrack", false))
+        private set
+
+    /** Vrai si une piste de la seconde banque contient quelque chose. */
+    fun upperTracksUsed(): Boolean =
+        engine.tracks.drop(LoopEngine.BANK_SIZE).any { it.state != TrackState.EMPTY }
+
+    fun updateMultiTrack(on: Boolean) {
+        if (!on && upperTracksUsed()) {
+            // sinon des pistes continueraient de jouer sans qu'on puisse les voir ni les arrêter une à une
+            message = S.clearUpperTracksFirst
+            return
+        }
+        multiTrack = on
+        prefs.edit().putBoolean("multiTrack", on).apply()
     }
 
     /** Langue de l'interface ; par défaut celle du téléphone si c'est le français, sinon l'anglais. */

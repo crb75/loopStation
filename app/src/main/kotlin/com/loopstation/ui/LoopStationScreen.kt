@@ -104,7 +104,18 @@ private fun MainScreen(vm: LoopViewModel) {
     val engine = vm.engine
     // Le moteur n'expose pas d'état Compose : on relit ses champs à chaque image.
     val tick = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) { while (true) withFrameNanos { tick.longValue = it } }
+    // Banque affichée (0 : pistes 1–5, 1 : pistes 6–10). La seconde n'existe qu'en mode multi-pistes,
+    // ou si une mémoire chargée y a placé des boucles : on ne cache jamais une piste qui joue.
+    var bank by rememberSaveable { mutableIntStateOf(0) }
+    var upperUsed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) withFrameNanos {
+            tick.longValue = it
+            upperUsed = vm.upperTracksUsed()
+        }
+    }
+    val showBanks = vm.multiTrack || upperUsed
+    val shownBank = if (showBanks) bank else 0
 
     var showSettings by remember { mutableStateOf(false) }
     var showMemories by remember { mutableStateOf(false) }
@@ -124,7 +135,7 @@ private fun MainScreen(vm: LoopViewModel) {
         )
         TransportPanel(vm, tick)
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (tr in engine.tracks) {
+            for (tr in engine.tracks.drop(shownBank * LoopEngine.BANK_SIZE).take(LoopEngine.BANK_SIZE)) {
                 TrackStrip(vm, tr, tick, Modifier.weight(1f).fillMaxHeight()) {
                     importTarget = tr.index
                     pickAudio.launch(arrayOf("audio/*"))
@@ -132,7 +143,12 @@ private fun MainScreen(vm: LoopViewModel) {
             }
         }
         FxPanel(engine, tick)
-        AllButton(engine, tick)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (showBanks) {
+                for (b in 0..1) BankButton(engine, tick, b, selected = shownBank == b) { bank = b }
+            }
+            AllButton(engine, tick, Modifier.weight(1f))
+        }
     }
 
     if (showSettings) SettingsDialog(vm, tick) { showSettings = false }
@@ -340,13 +356,35 @@ private fun FxPanel(engine: LoopEngine, tick: State<Long>) {
     }
 }
 
+/** Sélecteur de banque ; un point signale qu'au moins une de ses pistes tourne. */
 @Composable
-private fun AllButton(engine: LoopEngine, tick: State<Long>) {
+private fun BankButton(engine: LoopEngine, tick: State<Long>, bank: Int, selected: Boolean, onClick: () -> Unit) {
+    tick.value
+    val first = bank * LoopEngine.BANK_SIZE
+    val active = engine.tracks.drop(first).take(LoopEngine.BANK_SIZE).any {
+        it.state == TrackState.RECORDING || it.state == TrackState.PLAYING || it.state == TrackState.OVERDUBBING
+    }
+    Box(
+        Modifier.width(62.dp).height(48.dp).clip(RoundedCornerShape(12.dp))
+            .background(if (selected) Cyan.copy(alpha = 0.22f) else PanelHi)
+            .onPress { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "${first + 1}–${first + LoopEngine.BANK_SIZE}" + if (active) " ●" else "",
+            color = if (selected) Cyan else if (active) Green else TextHi,
+            fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun AllButton(engine: LoopEngine, tick: State<Long>, modifier: Modifier = Modifier) {
     tick.value
     val active = engine.anyActive
     val hasLoops = engine.tracks.any { it.len > 0 }
     Box(
-        Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp))
+        modifier.height(48.dp).clip(RoundedCornerShape(12.dp))
             .background(if (active) Green.copy(alpha = 0.25f) else PanelHi)
             .onPress(active || hasLoops) { engine.allStartStop() },
         contentAlignment = Alignment.Center,

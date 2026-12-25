@@ -66,6 +66,9 @@ interface Strings {
     val stretchHelp: String
     val tip: String
     val clearAll: String
+    val multiTrackTitle: String
+    val multiTrackHelp: String
+    val clearUpperTracksFirst: String
 
     // Mémoires
     val memoriesTitle: String
@@ -177,6 +180,10 @@ private object Fr : Strings {
     override val tip = "Conseil : jouez au casque. Sur haut-parleur, le micro réenregistre les boucles et le clic " +
         "à chaque overdub. MONITOR renvoie le micro dans le casque (à éviter sur haut-parleur : larsen)."
     override val clearAll = "Effacer toutes les pistes"
+    override val multiTrackTitle = "Mode multi-pistes (10 pistes)"
+    override val multiTrackHelp = "Ajoute les pistes 6 à 10. Les boutons 1–5 et 6–10, en bas de l'écran, " +
+        "changent les pistes affichées ; toutes continuent de jouer."
+    override val clearUpperTracksFirst = "Videz d'abord les pistes 6 à 10"
 
     override val memoriesTitle = "Mémoires"
     override val name = "Nom"
@@ -276,6 +283,10 @@ private object En : Strings {
     override val tip = "Tip: play with headphones. Through the speaker, the microphone re-records the loops and the " +
         "click on every overdub. MONITOR sends the microphone to the headphones (avoid on speaker: feedback)."
     override val clearAll = "Clear all tracks"
+    override val multiTrackTitle = "Multitrack mode (10 tracks)"
+    override val multiTrackHelp = "Adds tracks 6 to 10. The 1–5 and 6–10 buttons at the bottom of the screen " +
+        "switch the tracks shown; all of them keep playing."
+    override val clearUpperTracksFirst = "Clear tracks 6 to 10 first"
 
     override val memoriesTitle = "Memories"
     override val name = "Name"

@@ -92,6 +92,14 @@ fun SettingsDialog(vm: LoopViewModel, tick: State<Long>, onClose: () -> Unit) {
                     Switch(checked = vm.stretchImport, onCheckedChange = { vm.updateStretchImport(it) })
                 }
 
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(S.multiTrackTitle, fontWeight = FontWeight.SemiBold, color = TextHi)
+                        Text(S.multiTrackHelp, fontSize = 12.sp)
+                    }
+                    Switch(checked = vm.multiTrack, onCheckedChange = { vm.updateMultiTrack(it) })
+                }
+
                 Text(S.tip, fontSize = 12.sp)
                 OutlinedButton(onClick = { engine.clearAll(); onClose() }, modifier = Modifier.fillMaxWidth()) {
                     Text(S.clearAll, color = Red)

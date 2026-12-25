@@ -282,7 +282,13 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
 
         @Volatile private var instance: LoopEngine? = null
 
-        fun get(sampleRate: Int, trackCount: Int = 5): LoopEngine =
+        /** Pistes visibles à la fois : une « banque ». */
+        const val BANK_SIZE = 5
+
+        /** Le moteur gère toujours toutes les pistes ; le mode multi-pistes ne fait que montrer la seconde banque. */
+        const val TRACK_COUNT = 2 * BANK_SIZE
+
+        fun get(sampleRate: Int, trackCount: Int = TRACK_COUNT): LoopEngine =
             instance ?: synchronized(this) {
                 instance ?: LoopEngine(sampleRate, trackCount).also { instance = it }
             }

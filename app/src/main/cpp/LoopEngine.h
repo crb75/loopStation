@@ -21,7 +21,7 @@ enum class TrackState : int { Empty = 0, Recording, Playing, Overdubbing, Stoppe
 enum class Quantize : int { Off = 0, Measure, Loop };
 enum class CalState : int { Idle = 0, Running, Ok, Failed };
 
-constexpr int kMaxTracks = 8;
+constexpr int kMaxTracks = 12;
 constexpr int kMaxSeconds = 120;
 constexpr int kCalClicks = 7;
 

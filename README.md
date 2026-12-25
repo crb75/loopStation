@@ -6,7 +6,7 @@ Interface en Kotlin et Jetpack Compose ; moteur audio temps réel en C++, avec [
 
 ## Fonctionnalités
 
-- **5 pistes synchronisées**, chacune avec son bouton REC → PLAY → OVERDUB, son fader de volume, son panoramique et son vumètre.
+- **5 pistes synchronisées**, ou **10 en mode multi-pistes** (deux banques, 1–5 et 6–10, qu'on affiche tour à tour pendant que toutes jouent), chacune avec son bouton REC → PLAY → OVERDUB, son fader de volume, son panoramique et son vumètre.
 - **Par piste** : STOP, UNDO / REDO du dernier overdub, lecture inversée (REV), effacement (appui long sur STOP).
 - **Tempo** : BPM réglable, tap tempo, signature de 2/4 à 7/4, métronome (CLIC) et décompte d'une mesure.
 - **Synchronisation** des pistes suivantes sur la mesure, sur la longueur de la première boucle, ou libre.
