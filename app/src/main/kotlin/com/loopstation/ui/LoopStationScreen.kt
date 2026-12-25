@@ -1,0 +1,318 @@
+package com.loopstation.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.loopstation.LoopViewModel
+import com.loopstation.audio.LoopEngine
+import com.loopstation.audio.Quantize
+import com.loopstation.audio.Track
+import com.loopstation.audio.TrackState
+import kotlinx.coroutines.delay
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+private val Scheme = darkColorScheme(
+    primary = Cyan, onPrimary = Color.Black, background = Bg, surface = Panel,
+    onBackground = TextHi, onSurface = TextHi, surfaceContainerHigh = Panel, onSurfaceVariant = TextDim,
+)
+
+@Composable
+fun LoopStationApp(vm: LoopViewModel, micGranted: Boolean, onAskMic: () -> Unit) {
+    MaterialTheme(colorScheme = Scheme) {
+        Box(Modifier.fillMaxSize().background(Bg).systemBarsPadding()) {
+            if (!micGranted) {
+                Column(
+                    Modifier.fillMaxSize().padding(32.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("LOOP STATION", color = TextHi, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "L'accès au micro est nécessaire pour enregistrer des boucles.",
+                        color = TextDim, textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(24.dp))
+                    Button(onClick = onAskMic) { Text("Autoriser le micro") }
+                }
+            } else {
+                MainScreen(vm)
+            }
+            val msg = vm.message
+            if (msg != null) {
+                LaunchedEffect(msg) {
+                    delay(3500)
+                    vm.message = null
+                }
+                Text(
+                    msg,
+                    Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                        .clip(RoundedCornerShape(10.dp)).background(Color(0xFF3A3D45)).padding(14.dp),
+                    color = TextHi, fontSize = 13.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainScreen(vm: LoopViewModel) {
+    val engine = vm.engine
+    // Le moteur n'expose pas d'état Compose : on relit ses champs à chaque image.
+    val tick = remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) { while (true) withFrameNanos { tick.longValue = it } }
+
+    var showSettings by remember { mutableStateOf(false) }
+    var showMemories by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TopBar(vm, tick, onMemories = { vm.refreshSessions(); showMemories = true }, onSettings = { showSettings = true })
+        TransportPanel(vm, tick)
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (tr in engine.tracks) {
+                TrackStrip(vm, tr, tick, Modifier.weight(1f).fillMaxHeight())
+            }
+        }
+        FxPanel(engine, tick)
+        AllButton(engine, tick)
+    }
+
+    if (showSettings) SettingsDialog(vm, tick) { showSettings = false }
+    if (showMemories) MemoriesDialog(vm) { showMemories = false }
+}
+
+@Composable
+private fun TopBar(vm: LoopViewModel, tick: State<Long>, onMemories: () -> Unit, onSettings: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text("LOOP STATION", color = TextHi, fontSize = 16.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+            tick.value
+            val err = vm.io.error
+            if (err != null) {
+                Text("Audio : $err", color = Red, fontSize = 10.sp, maxLines = 1)
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("IN ", color = TextDim, fontSize = 9.sp)
+                    LevelBar(vm.engine.inputPeak, Modifier.width(90.dp))
+                }
+            }
+        }
+        Chip("MÉMOIRES", false, onClick = onMemories)
+        Chip(if (vm.busy) "…" else "EXPORT WAV", false, enabled = !vm.busy) { vm.exportWav() }
+        Chip("RÉGLAGES", false, onClick = onSettings)
+    }
+}
+
+@Composable
+private fun TransportPanel(vm: LoopViewModel, tick: State<Long>) {
+    val engine = vm.engine
+    tick.value
+    val locked = engine.locked
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Chip("−", false, enabled = !locked, onLongClick = { vm.setBpm(engine.bpm - 10) }) { vm.setBpm(engine.bpm.roundToInt() - 1f) }
+            Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    String.format("%.1f", engine.bpm),
+                    color = if (locked) Amber else TextHi, fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+                )
+                Text(if (locked) "BPM · FIXÉ" else "BPM", color = TextDim, fontSize = 9.sp)
+            }
+            Chip("+", false, enabled = !locked, onLongClick = { vm.setBpm(engine.bpm + 10) }) { vm.setBpm(engine.bpm.roundToInt() + 1f) }
+            Chip("TAP", false, enabled = !locked, immediate = true) { vm.tapTempo() }
+            Chip("${engine.beats}/4", false, enabled = !locked) {
+                engine.beats = if (engine.beats >= 7) 2 else engine.beats + 1
+                vm.savePrefs()
+            }
+            Spacer(Modifier.weight(1f))
+            BeatLeds(engine)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Chip("CLIC", engine.clickOn, Modifier.weight(1f)) { engine.clickOn = !engine.clickOn; vm.savePrefs() }
+            Chip("DÉCOMPTE", engine.countIn, Modifier.weight(1.3f)) { engine.countIn = !engine.countIn; vm.savePrefs() }
+            val q = engine.quantize
+            Chip(
+                when (q) { Quantize.OFF -> "SYNC : LIBRE"; Quantize.MEASURE -> "SYNC : MESURE"; Quantize.LOOP -> "SYNC : BOUCLE" },
+                q != Quantize.OFF, Modifier.weight(1.7f),
+            ) {
+                engine.quantize = Quantize.entries[(q.ordinal + 1) % 3]
+                vm.savePrefs()
+            }
+            Chip("MONITOR", engine.monitor, Modifier.weight(1.2f), color = Amber) { engine.monitor = !engine.monitor }
+        }
+    }
+}
+
+@Composable
+private fun BeatLeds(engine: LoopEngine) {
+    val beats = engine.beats
+    val running = engine.running
+    val tau = engine.transport
+    val beatLen = engine.measureLen.toDouble() / beats
+    val showBeat = running && (engine.locked || engine.clickOn || tau < 0)
+    val beat = if (showBeat && beatLen >= 1) Math.floorMod(floor(tau / beatLen).toLong(), beats.toLong()).toInt() else -1
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (i in 0 until beats) {
+            val on = i == beat
+            val c = if (tau < 0) Amber else if (i == 0) Red else Green
+            Box(Modifier.size(10.dp).clip(CircleShape).background(if (on) c else PanelHi))
+        }
+    }
+}
+
+private enum class Disp(val label: String, val color: Color) {
+    EMPTY("VIDE", Red), COUNT_IN("PRÊT…", Amber), RECORDING("REC", Red),
+    PLAYING("PLAY", Green), OVERDUB("DUB", Amber), STOPPED("STOP", Green)
+}
+
+@Composable
+private fun TrackStrip(vm: LoopViewModel, tr: Track, tick: State<Long>, modifier: Modifier) {
+    val engine = vm.engine
+    tick.value
+    val st = tr.state
+    val len = tr.len
+    val tau = engine.transport
+    val running = engine.running
+    val disp = when (st) {
+        TrackState.EMPTY -> Disp.EMPTY
+        TrackState.RECORDING -> if (running && tau < tr.originT) Disp.COUNT_IN else Disp.RECORDING
+        TrackState.PLAYING -> Disp.PLAYING
+        TrackState.OVERDUBBING -> Disp.OVERDUB
+        TrackState.STOPPED -> Disp.STOPPED
+    }
+    val sr = engine.sampleRate.toFloat()
+    val openRec = st == TrackState.RECORDING && len == 0
+    val progress = when {
+        openRec -> ((tau - tr.originT).coerceAtLeast(0) % engine.sampleRate) / sr
+        len > 0 && running -> Math.floorMod(tau - tr.originT, len.toLong()) / len.toFloat()
+        else -> 0f
+    }
+    val time = when {
+        disp == Disp.COUNT_IN -> ""
+        openRec -> String.format("%.1f s", (tau - tr.originT) / sr)
+        len > 0 -> String.format("%.1f s", len / sr)
+        else -> "—"
+    }
+    val lit = st == TrackState.RECORDING || st == TrackState.PLAYING || st == TrackState.OVERDUBBING
+
+    Column(
+        modifier.clip(RoundedCornerShape(12.dp)).background(Panel).padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text("${tr.index + 1}", color = TextHi, fontSize = 18.sp, fontWeight = FontWeight.Black)
+        Text(disp.label, color = if (st == TrackState.EMPTY || st == TrackState.STOPPED) TextDim else disp.color,
+            fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(time, color = TextDim, fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+
+        val hasLayer = tr.layer != null
+        Chip(if (hasLayer && !tr.layerOn) "REDO" else "UNDO", false, Modifier.fillMaxWidth(), enabled = hasLayer) {
+            engine.undoRedo(tr.index)
+        }
+        Chip("REVERSE", tr.reverse, Modifier.fillMaxWidth(), color = Amber, enabled = len > 0 && st != TrackState.RECORDING) {
+            engine.toggleReverse(tr.index)
+        }
+
+        Fader(tr.volume, tr.peak, disp.color, Modifier.weight(1f).fillMaxWidth()) { tr.volume = it }
+
+        LoopButton(disp.color, lit, progress, openRec, 62.dp, onPress = { vm.pressMain(tr.index) }) {
+            Text(
+                when (st) {
+                    TrackState.EMPTY, TrackState.RECORDING -> "●"
+                    TrackState.PLAYING -> "●+"
+                    TrackState.OVERDUBBING, TrackState.STOPPED -> "▶"
+                },
+                color = if (lit) Color.Black else disp.color, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+            )
+        }
+        Chip("■ STOP", false, Modifier.fillMaxWidth(), immediate = true) { engine.pressStop(tr.index) }
+        Chip("EFFACER", false, Modifier.fillMaxWidth(), color = Red, enabled = st != TrackState.EMPTY,
+            onLongClick = { engine.clear(tr.index) }) {
+            vm.message = "Maintenir « EFFACER » pour vider la piste ${tr.index + 1}"
+        }
+    }
+}
+
+@Composable
+private fun FxPanel(engine: LoopEngine, tick: State<Long>) {
+    val fx = engine.fx
+    var sel by remember { mutableIntStateOf(0) }
+    tick.value
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel).padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("FX", color = TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Chip("FILTRE", fx.filterOn) { fx.filterOn = !fx.filterOn; sel = 0 }
+        Chip("DELAY", fx.delayOn) { fx.delayOn = !fx.delayOn; sel = 1 }
+        Chip("LO-FI", fx.lofiOn) { fx.lofiOn = !fx.lofiOn; sel = 2 }
+        Slider(
+            value = when (sel) { 0 -> fx.filterAmt; 1 -> fx.delayAmt; else -> fx.lofiAmt },
+            onValueChange = { when (sel) { 0 -> fx.filterAmt = it; 1 -> fx.delayAmt = it; else -> fx.lofiAmt = it } },
+            modifier = Modifier.weight(1f).height(36.dp),
+            colors = SliderDefaults.colors(thumbColor = Cyan, activeTrackColor = Cyan, inactiveTrackColor = PanelHi),
+        )
+    }
+}
+
+@Composable
+private fun AllButton(engine: LoopEngine, tick: State<Long>) {
+    tick.value
+    val active = engine.anyActive
+    val hasLoops = engine.tracks.any { it.len > 0 }
+    Box(
+        Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp))
+            .background(if (active) Green.copy(alpha = 0.25f) else PanelHi)
+            .onPress(active || hasLoops) { engine.allStartStop() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (active) "■  ALL STOP" else "▶  ALL START",
+            color = if (active) Green else if (hasLoops) TextHi else TextDim,
+            fontSize = 15.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp,
+        )
+    }
+}

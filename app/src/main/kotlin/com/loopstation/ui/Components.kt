@@ -1,0 +1,185 @@
+package com.loopstation.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+val Bg = Color(0xFF101114)
+val Panel = Color(0xFF1B1D22)
+val PanelHi = Color(0xFF2A2D34)
+val Red = Color(0xFFFF3B30)
+val Green = Color(0xFF34C759)
+val Amber = Color(0xFFFFB300)
+val Cyan = Color(0xFF4FC3F7)
+val TextHi = Color(0xFFF2F3F5)
+val TextDim = Color(0xFF8A8F98)
+
+/** Déclenche à l'appui (et non au relâchement) : indispensable pour le calage rythmique. */
+fun Modifier.onPress(enabled: Boolean = true, action: () -> Unit): Modifier =
+    if (!enabled) this else pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown().consume()
+            action()
+        }
+    }
+
+@Composable
+fun Chip(
+    label: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    color: Color = Cyan,
+    enabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
+    immediate: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val click by rememberUpdatedState(onClick)
+    val long by rememberUpdatedState(onLongClick)
+    Box(
+        modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) color.copy(alpha = 0.22f) else PanelHi)
+            .border(1.dp, if (active) color else Color.Transparent, RoundedCornerShape(8.dp))
+            .pointerInput(enabled, immediate) {
+                if (!enabled) return@pointerInput
+                if (immediate) {
+                    awaitEachGesture {
+                        awaitFirstDown().consume()
+                        click()
+                    }
+                } else {
+                    detectTapGestures(onTap = { click() }, onLongPress = { (long ?: click)() })
+                }
+            }
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (!enabled) TextDim.copy(alpha = 0.5f) else if (active) color else TextHi,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+fun LevelBar(level: Float, modifier: Modifier = Modifier) {
+    Canvas(modifier.height(6.dp).fillMaxWidth()) {
+        val r = CornerRadius(size.height / 2)
+        drawRoundRect(PanelHi, cornerRadius = r)
+        val l = level.coerceIn(0f, 1f)
+        if (l > 0.01f) {
+            drawRoundRect(
+                if (l > 0.9f) Red else if (l > 0.6f) Amber else Green,
+                size = Size(size.width * l, size.height),
+                cornerRadius = r,
+            )
+        }
+    }
+}
+
+/** Fader vertical avec vumètre intégré. */
+@Composable
+fun Fader(value: Float, peak: Float, color: Color, modifier: Modifier = Modifier, onChange: (Float) -> Unit) {
+    val change by rememberUpdatedState(onChange)
+    Canvas(
+        modifier.pointerInput(Unit) {
+            val pad = 12.dp.toPx()
+            fun set(y: Float) = change((1f - (y - pad) / (size.height - 2 * pad)).coerceIn(0f, 1f))
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                down.consume()
+                set(down.position.y)
+                drag(down.id) {
+                    set(it.position.y)
+                    it.consume()
+                }
+            }
+        }
+    ) {
+        val pad = 12.dp.toPx()
+        val slotW = 8.dp.toPx()
+        val h = size.height - 2 * pad
+        val x = (size.width - slotW) / 2
+        drawRoundRect(Color.Black, Offset(x, pad), Size(slotW, h), CornerRadius(slotW / 2))
+        val p = peak.coerceIn(0f, 1f)
+        if (p > 0.01f) {
+            drawRoundRect(
+                if (p > 0.9f) Red else Green,
+                Offset(x, pad + h * (1 - p)), Size(slotW, h * p), CornerRadius(slotW / 2),
+            )
+        }
+        val ty = pad + h * (1 - value.coerceIn(0f, 1f))
+        val tw = size.width.coerceAtMost(44.dp.toPx())
+        val th = 18.dp.toPx()
+        drawRoundRect(
+            Color(0xFFD7DAE0), Offset((size.width - tw) / 2, ty - th / 2), Size(tw, th), CornerRadius(4.dp.toPx()),
+        )
+        drawLine(color, Offset((size.width - tw) / 2 + 4.dp.toPx(), ty), Offset((size.width + tw) / 2 - 4.dp.toPx(), ty), 3.dp.toPx())
+    }
+}
+
+/** Gros bouton rond d'une piste, entouré d'un anneau de progression de la boucle. */
+@Composable
+fun LoopButton(
+    color: Color,
+    lit: Boolean,
+    progress: Float,
+    spinning: Boolean,
+    size: Dp,
+    onPress: () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val press by rememberUpdatedState(onPress)
+    Box(Modifier.padding(2.dp).onPress { press() }, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.height(size).fillMaxWidth()) {
+            val d = minOf(this.size.width, this.size.height)
+            val stroke = d * 0.09f
+            val c = Offset(this.size.width / 2, this.size.height / 2)
+            val ringR = d / 2 - stroke / 2
+            drawCircle(PanelHi, ringR, c, style = Stroke(stroke))
+            val tl = Offset(c.x - ringR, c.y - ringR)
+            val arc = Size(ringR * 2, ringR * 2)
+            if (spinning) {
+                drawArc(color, progress * 360f - 90f, 90f, false, tl, arc, style = Stroke(stroke, cap = StrokeCap.Round))
+            } else if (progress > 0f) {
+                drawArc(color, -90f, progress * 360f, false, tl, arc, style = Stroke(stroke, cap = StrokeCap.Round))
+            }
+            drawCircle(if (lit) color else color.copy(alpha = 0.18f), d / 2 - stroke * 1.7f, c)
+        }
+        content()
+    }
+}
