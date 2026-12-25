@@ -351,6 +351,34 @@ Java_com_loopstation_audio_NativeBridge_reverbLoop(JNIEnv *env, jobject, jfloatA
     env->SetFloatArrayRegion(mix, 0, len, in.data());
 }
 
+/**
+ * Pour les exports : applique à mix (stéréo entrelacée) les effets du mix tels qu'ils sont réglés,
+ * rendus comme si le son tournait en boucle. Appelé hors du fil audio.
+ */
+JNIEXPORT void JNICALL
+Java_com_loopstation_audio_NativeBridge_fxLoop(JNIEnv *env, jobject, jlong h, jfloatArray mix) {
+    if (!mix) return;
+    LoopEngine &e = app(h)->engine;
+    if (!e.fx.anyOn()) return;
+    jsize len = env->GetArrayLength(mix);
+    if (len < 2) return;
+    int n = len / 2;
+    std::vector<float> in(len), l(n), r(n);
+    env->GetFloatArrayRegion(mix, 0, len, in.data());
+    for (int i = 0; i < n; i++) {
+        l[i] = in[2 * i];
+        r[i] = in[2 * i + 1];
+    }
+    // même repère de temps qu'à l'écoute : l'écho suit le tempo une fois celui-ci fixé
+    double beatLen = e.locked.load() ? (double) e.measureLen() / std::max(1, e.beats.load()) : 0.0;
+    loop::renderFxLoop(e.fx, e.sampleRate(), beatLen, l.data(), r.data(), n);
+    for (int i = 0; i < n; i++) {
+        in[2 * i] = l[i];
+        in[2 * i + 1] = r[i];
+    }
+    env->SetFloatArrayRegion(mix, 0, len, in.data());
+}
+
 /** Pré-écoute en boucle de data[offset, offset + len) ; data nul = arrêt. */
 JNIEXPORT void JNICALL
 Java_com_loopstation_audio_NativeBridge_preview(JNIEnv *env, jobject, jlong h, jfloatArray data, jint offset,

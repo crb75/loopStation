@@ -220,9 +220,10 @@ private object Fr : Strings {
     override val exportTitle = "Exporter en WAV"
     override val exportMix = "Le mix"
     override val exportMixHelp =
-        "Un fichier stéréo, avec les volumes, les panoramiques et la réverbération, sur la durée de la piste la plus longue."
+        "Un fichier stéréo, avec les volumes, les panoramiques, la réverbération et les effets actifs " +
+            "(FILTRE, DELAY, LO-FI), sur la durée de la piste la plus longue."
     override val exportStems = "Chaque piste séparément"
-    override val exportStemsHelp = "Un fichier mono par piste, sur un cycle de la piste, sans volume ni panoramique, " +
+    override val exportStemsHelp = "Un fichier mono par piste, sur un cycle de la piste, sans volume, panoramique ni effets du mix, " +
         "pour les remixer ailleurs ; sa réverbération est conservée. Les fichiers démarrent tous au même instant."
     override val exportWhere = "Les fichiers vont dans Music/LoopStation."
     override fun mixExported(path: String) = "Mix exporté : $path"
@@ -343,9 +344,10 @@ private object En : Strings {
 
     override val exportTitle = "Export to WAV"
     override val exportMix = "The mix"
-    override val exportMixHelp = "One stereo file, with volumes, panning and reverb, as long as the longest track."
+    override val exportMixHelp = "One stereo file, with volumes, panning, reverb and the active effects " +
+        "(FILTER, DELAY, LO-FI), as long as the longest track."
     override val exportStems = "Each track separately"
-    override val exportStemsHelp = "One mono file per track, one cycle of the track, without volume or panning, " +
+    override val exportStemsHelp = "One mono file per track, one cycle of the track, without volume, panning or mix effects, " +
         "to remix elsewhere; its reverb is kept. All files start at the same instant."
     override val exportWhere = "Files go to Music/LoopStation."
     override fun mixExported(path: String) = "Mix exported: $path"

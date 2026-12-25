@@ -63,6 +63,38 @@ MasterFx::MasterFx(int sampleRate) : sr_(sampleRate) {
     right_.dline.assign(sampleRate * 2, 0.f);
 }
 
+int MasterFx::delayTime(double beatLen) const {
+    int size = (int) left_.dline.size();
+    return std::clamp((int) (beatLen > 0 ? 0.75 * beatLen : 0.375 * sr_), sr_ / 50, size - 1);
+}
+
+int MasterFx::settleFrames(double beatLen) const {
+    if (!delayOn.load()) return sr_ / 2;
+    // chaque écho est multiplié par la réinjection : le temps d'en perdre 60 dB
+    double fb = 0.25 + 0.55 * std::clamp(delayAmt.load(), 0.f, 1.f);
+    return (int) (delayTime(beatLen) * std::ceil(std::log(0.001) / std::log(fb)));
+}
+
+void renderFxLoop(const MasterFx &settings, int sampleRate, double beatLen, float *l, float *r, int n) {
+    if (n <= 0 || !settings.anyOn()) return;
+    MasterFx fx(sampleRate);
+    fx.filterOn = settings.filterOn.load();
+    fx.filterAmt = settings.filterAmt.load();
+    fx.delayOn = settings.delayOn.load();
+    fx.delayAmt = settings.delayAmt.load();
+    fx.lofiOn = settings.lofiOn.load();
+    fx.lofiAmt = settings.lofiAmt.load();
+    // tours à blanc sur une copie, puis le tour gardé
+    int warm = (fx.settleFrames(beatLen) + n - 1) / n;
+    std::vector<float> sl(n), sr(n);
+    for (int pass = 0; pass < warm; pass++) {
+        std::copy(l, l + n, sl.begin());
+        std::copy(r, r + n, sr.begin());
+        fx.process(sl.data(), sr.data(), n, beatLen);
+    }
+    fx.process(l, r, n, beatLen);
+}
+
 void MasterFx::process(float *l, float *r, int n, double beatLen) {
     processChan(left_, l, n, beatLen);
     processChan(right_, r, n, beatLen);
@@ -108,7 +140,7 @@ void MasterFx::processChan(Chan &c, float *buf, int n, double beatLen) {
     if (on) c.dtail = size * 4;
     if (on || c.dtail > 0) {
         float amt = delayAmt.load(std::memory_order_relaxed);
-        int time = std::clamp((int) (beatLen > 0 ? 0.75 * beatLen : 0.375 * sr_), sr_ / 50, size - 1);
+        int time = delayTime(beatLen);
         float fb = 0.25f + 0.55f * amt;
         float wet = 0.25f + 0.5f * amt;
         float *d = c.dline.data();

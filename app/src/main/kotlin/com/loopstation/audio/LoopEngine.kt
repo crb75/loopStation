@@ -30,6 +30,7 @@ internal object NativeBridge {
     external fun importTrack(h: Long, track: Int, data: FloatArray, len: Int, stretch: Boolean, sourceBpm: Float): Float
     external fun transformTrack(h: Long, track: Int, semitones: Float, tempoPercent: Float): Int
     external fun detectTempo(data: FloatArray, sampleRate: Int): Float
+    external fun fxLoop(h: Long, mix: FloatArray)
     external fun reverbLoop(send: FloatArray, mix: FloatArray, sampleRate: Int, size: Float, seconds: Float)
     external fun preview(h: Long, data: FloatArray?, offset: Int, len: Int)
     external fun loadCommit(h: Long, measureLen: Int, loopLen: Int, bpm: Float, beats: Int)
@@ -257,7 +258,8 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
 
     /**
      * Mixage hors-ligne d'un cycle de la piste la plus longue, en stéréo entrelacée, réverbération
-     * comprise : elle est rendue comme à l'écoute en boucle, la queue de la fin revenant au début.
+     * et effets du mix compris : ils sont rendus comme à l'écoute en boucle, la queue et les échos
+     * de la fin revenant au début.
      */
     fun renderMix(): FloatArray? {
         val data = snapshotTracks().filterNotNull()
@@ -283,6 +285,7 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
             }
         }
         if (send != null) NativeBridge.reverbLoop(send, out, sampleRate, reverbSize, reverbSeconds)
+        NativeBridge.fxLoop(handle, out) // FILTRE, DELAY, LO-FI tels qu'ils sont réglés
         var pk = 0f
         for (s in out) pk = max(pk, abs(s))
         if (pk > 0.98f) {

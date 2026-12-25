@@ -76,6 +76,10 @@ class MasterFx {
 public:
     explicit MasterFx(int sampleRate);
     void process(float *l, float *r, int n, double beatLen);
+    /** Vrai si au moins un effet est actif. */
+    bool anyOn() const { return filterOn.load() || delayOn.load() || lofiOn.load(); }
+    /** Frames au bout desquelles les effets ont atteint leur régime établi sur un son en boucle. */
+    int settleFrames(double beatLen) const;
 
     std::atomic<bool> filterOn{false};
     std::atomic<float> filterAmt{0.4f};
@@ -93,9 +97,17 @@ private:
         int holdCount = 0;
     };
     void processChan(Chan &c, float *buf, int n, double beatLen);
+    int delayTime(double beatLen) const;
     int sr_;
     Chan left_, right_;
 };
+
+/**
+ * Effets du mix appliqués hors-ligne à un son destiné à tourner en boucle, pour les exports :
+ * l / r (n frames) sont remplacés par ce qu'on entend une fois la boucle installée, avec les
+ * réglages de « settings ». Les échos de la fin du son se retrouvent donc au début.
+ */
+void renderFxLoop(const MasterFx &settings, int sampleRate, double beatLen, float *l, float *r, int n);
 
 /** Gains gauche / droite à puissance constante, unitaires au centre. */
 void panGains(float pan, float &l, float &r);

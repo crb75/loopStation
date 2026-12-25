@@ -721,6 +721,44 @@ static void exportReverbMatchesLoopedPlayback() {
     CHECK(rmsOf(dl, 0, len) < 1e-12);
 }
 
+static void exportFxMatchesLoopedPlayback() {
+    // Un son bref à la fin d'une boucle d'une seconde, écho et filtre actifs.
+    const int len = kSr;
+    std::vector<float> clip(len, 0.f);
+    for (int i = 0; i < 2400; i++) clip[len - 4800 + i] = 0.1f * (float) std::sin(2 * M_PI * 440.0 * i / kSr);
+    Rig r;
+    r.e.fx.delayOn = true;
+    r.e.fx.delayAmt = 0.7f;
+    r.e.fx.filterOn = true;
+    r.e.fx.filterAmt = 0.5f;
+    r.e.importTrack(0, clip.data(), len);
+    r.run(kBlock);
+    r.e.tracks[0].volume = 1;
+    r.e.allStartStop();
+    r.run(len * 20);  // les échos s'installent
+    r.clearOut();
+    r.run(len);
+    double beatLen = r.e.locked.load() ? (double) r.e.measureLen() / r.e.beats.load() : 0.0;
+    std::vector<float> outL(clip), outR(clip);
+    loop::renderFxLoop(r.e.fx, kSr, beatLen, outL.data(), outR.data(), len);
+    // les échos de la fin se retrouvent au début du fichier, au même niveau qu'à l'écoute
+    CHECK(rmsOf(outL, 0, len - 9600) > 1e-3);
+    CHECK_NEAR(rmsOf(outL, 0, len) / rmsOf(r.outL, 0, len), 1.0, 0.05);
+    CHECK_NEAR(rmsOf(outL, 0, len - 9600) / rmsOf(r.outL, 0, len - 9600), 1.0, 0.05);
+    // sans effet actif, le son n'est pas touché
+    Rig off;
+    std::vector<float> same(clip), sameR(clip);
+    loop::renderFxLoop(off.e.fx, kSr, 0, same.data(), sameR.data(), len);
+    CHECK(same == clip);
+    // le lo-fi seul transforme le son sans en changer la durée ni l'ordre de grandeur
+    off.e.fx.lofiOn = true;
+    off.e.fx.lofiAmt = 0.8f;
+    loop::renderFxLoop(off.e.fx, kSr, 0, same.data(), sameR.data(), len);
+    CHECK(same != clip);
+    double ratio = rmsOf(same, 0, len) / rmsOf(clip, 0, len);
+    CHECK(ratio > 0.5 && ratio < 2.0);
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -760,6 +798,7 @@ int main() {
         {"reverbIsPerTrackAndRingsOut", reverbIsPerTrackAndRingsOut},
         {"reverbSizeAndDurationAreAdjustable", reverbSizeAndDurationAreAdjustable},
         {"exportReverbMatchesLoopedPlayback", exportReverbMatchesLoopedPlayback},
+        {"exportFxMatchesLoopedPlayback", exportFxMatchesLoopedPlayback},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {
