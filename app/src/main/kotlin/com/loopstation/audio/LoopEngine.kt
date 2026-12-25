@@ -25,6 +25,7 @@ internal object NativeBridge {
     external fun trackData(h: Long, track: Int): FloatArray?
     external fun loadTrack(
         h: Long, track: Int, data: FloatArray, len: Int, origin: Long, volume: Float, pan: Float, reverse: Boolean,
+        reverb: Float,
     ): Boolean
     external fun importTrack(h: Long, track: Int, data: FloatArray, len: Int, stretch: Boolean, sourceBpm: Float): Float
     external fun transformTrack(h: Long, track: Int, semitones: Float, tempoPercent: Float): Int
@@ -72,6 +73,7 @@ internal object NativeBridge {
     const val T_LAYER_ON = 108
     const val T_PITCH = 109
     const val T_TEMPO = 110
+    const val T_REVERB = 111
 
     const val CMD_MAIN = 0
     const val CMD_STOP = 1
@@ -101,6 +103,10 @@ class Track internal constructor(private val h: Long, val index: Int) {
     var pan: Float
         get() = g(NativeBridge.T_PAN).toFloat()
         set(v) = NativeBridge.set(h, NativeBridge.T_PAN, index, v.toDouble())
+    /** Part du signal de la piste envoyée à la réverbération, de 0 à 1. */
+    var reverb: Float
+        get() = g(NativeBridge.T_REVERB).toFloat()
+        set(v) = NativeBridge.set(h, NativeBridge.T_REVERB, index, v.toDouble())
     val reverse: Boolean get() = g(NativeBridge.T_REVERSE) != 0.0
     val peak: Float get() = g(NativeBridge.T_PEAK).toFloat()
     /** Un overdub peut être annulé (layerOn) ou rétabli (!layerOn). */
@@ -114,6 +120,7 @@ class Track internal constructor(private val h: Long, val index: Int) {
 
 class TrackData(
     val buf: FloatArray, val len: Int, val originT: Long, val volume: Float, val reverse: Boolean, val pan: Float = 0f,
+    val reverb: Float = 0f,
 )
 
 /** Gains gauche / droite à puissance constante, unitaires au centre (même loi que le moteur natif). */
@@ -201,13 +208,13 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
 
     /** Photo des pistes non vides (overdub actif fusionné) pour sauvegarde. */
     fun snapshotTracks(): List<TrackData?> = tracks.map { tr ->
-        NativeBridge.trackData(handle, tr.index)?.let { TrackData(it, it.size, tr.originT, tr.volume, tr.reverse, tr.pan) }
+        NativeBridge.trackData(handle, tr.index)?.let { TrackData(it, it.size, tr.originT, tr.volume, tr.reverse, tr.pan, tr.reverb) }
     }
 
     fun load(data: List<TrackData?>, measureLen: Int, loopLen: Int, bpm: Float, beats: Int) {
         data.forEachIndexed { i, d ->
             if (d != null && i < tracks.size) {
-                NativeBridge.loadTrack(handle, i, d.buf, d.len, d.originT, d.volume, d.pan, d.reverse)
+                NativeBridge.loadTrack(handle, i, d.buf, d.len, d.originT, d.volume, d.pan, d.reverse, d.reverb)
             }
         }
         NativeBridge.loadCommit(handle, measureLen, loopLen, bpm, beats)

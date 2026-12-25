@@ -122,6 +122,9 @@ interface Strings {
 
     // Hauteur et tempo d'une piste
     fun trackEditTitle(track: Int): String
+    fun reverbLabel(percent: Int): String
+    val reverbHelp: String
+    val pitchTempoSection: String
     fun pitchLabel(semitones: Int): String
     fun tempoLabel(percent: Int): String
     fun lengthChange(before: Float, after: Float): String
@@ -248,7 +251,10 @@ private object Fr : Strings {
     override val unsupportedPcm = "format PCM non pris en charge"
     override val emptyAudio = "fichier audio vide ou illisible"
 
-    override fun trackEditTitle(track: Int) = "Piste $track — hauteur et tempo"
+    override fun trackEditTitle(track: Int) = "Piste $track — réglages"
+    override fun reverbLabel(percent: Int) = "Réverbération : $percent %"
+    override val reverbHelp = "S'entend aussitôt. Suit le volume et le panoramique de la piste."
+    override val pitchTempoSection = "Hauteur et tempo — pris en compte avec « Appliquer »"
     override fun pitchLabel(semitones: Int) =
         "Hauteur : " + (if (semitones > 0) "+" else "") + "$semitones demi-ton" + if (kotlin.math.abs(semitones) > 1) "s" else ""
     override fun tempoLabel(percent: Int) = "Tempo : $percent %"
@@ -364,7 +370,10 @@ private object En : Strings {
     override val unsupportedPcm = "unsupported PCM format"
     override val emptyAudio = "empty or unreadable audio file"
 
-    override fun trackEditTitle(track: Int) = "Track $track — pitch and tempo"
+    override fun trackEditTitle(track: Int) = "Track $track — settings"
+    override fun reverbLabel(percent: Int) = "Reverb: $percent%"
+    override val reverbHelp = "Heard immediately. Follows the track's volume and panning."
+    override val pitchTempoSection = "Pitch and tempo — taken into account with “Apply”"
     override fun pitchLabel(semitones: Int) =
         "Pitch: " + (if (semitones > 0) "+" else "") + "$semitones semitone" + if (kotlin.math.abs(semitones) > 1) "s" else ""
     override fun tempoLabel(percent: Int) = "Tempo: $percent%"

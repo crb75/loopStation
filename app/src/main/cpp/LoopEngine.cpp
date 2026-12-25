@@ -129,7 +129,8 @@ void MasterFx::processChan(Chan &c, float *buf, int n, double beatLen) {
 // ---------------------------------------------------------------------------- moteur
 
 LoopEngine::LoopEngine(int sampleRate, int trackCount)
-        : fx(sampleRate), sr_(sampleRate), trackCount_(std::clamp(trackCount, 1, kMaxTracks)) {
+        : fx(sampleRate), sr_(sampleRate), trackCount_(std::clamp(trackCount, 1, kMaxTracks)),
+          reverb_(sampleRate) {
     latencyFrames = sampleRate / 10;
     rampCoef_ = (float) (1.0 - std::exp(-1.0 / (0.004 * sampleRate)));
     attackCoef_ = (float) (1.0 - std::exp(-1.0 / (0.0003 * sampleRate)));
@@ -360,7 +361,8 @@ bool LoopEngine::snapshotLocked(int i, std::vector<float> &out) {
     return true;
 }
 
-bool LoopEngine::loadTrack(int i, const float *data, int len, int64_t originT, float volume, float pan, bool reverse) {
+bool LoopEngine::loadTrack(int i, const float *data, int len, int64_t originT, float volume, float pan, bool reverse,
+                           float reverb) {
     if (i < 0 || i >= trackCount_ || len <= 0) return false;
     std::lock_guard<std::mutex> lock(apiMutex_);
     if (!staging_) staging_ = new (std::nothrow) LoadData();
@@ -374,6 +376,7 @@ bool LoopEngine::loadTrack(int i, const float *data, int len, int64_t originT, f
     staging_->originT[i] = originT;
     staging_->volume[i] = volume;
     staging_->pan[i] = pan;
+    staging_->reverb[i] = reverb;
     staging_->reverse[i] = reverse;
     return true;
 }
@@ -586,6 +589,9 @@ void LoopEngine::processChunk(const float *in, float *out, int n) {
 
     std::memset(mixL_, 0, sizeof(float) * n);
     std::memset(mixR_, 0, sizeof(float) * n);
+    std::memset(sendL_, 0, sizeof(float) * n);
+    std::memset(sendR_, 0, sizeof(float) * n);
+    sendUsed_ = false;
     bool wasRunning = running.load();
     int64_t tau0 = nowV - tStart.load();
     if (wasRunning) {
@@ -595,6 +601,14 @@ void LoopEngine::processChunk(const float *in, float *out, int n) {
         for (int i = 0; i < trackCount_; i++) {
             tracks[i].peak = tracks[i].peak.load(std::memory_order_relaxed) * 0.9f;
         }
+    }
+
+    // Réverbération : traitée tant qu'une piste l'alimente, puis le temps que sa queue s'éteigne,
+    // y compris après l'arrêt des boucles.
+    if (sendUsed_) reverbTail_ = reverb_.tailFrames();
+    if (reverbTail_ > 0) {
+        reverb_.process(sendL_, sendR_, mixL_, mixR_, n);
+        reverbTail_ -= n;
     }
 
     fx.process(mixL_, mixR_, n, locked.load() ? (double) lockedMeasureLen_.load() / beats.load() : 0.0);
@@ -655,6 +669,7 @@ void LoopEngine::mixTrack(Track &tr, int64_t tau0, int n) {
     int idx = (int) floorMod(tau0 - tr.originT.load(std::memory_order_relaxed), len);
     float gl = tr.gainL, gr = tr.gainR;
     float up = tr.fastStart ? attackCoef_ : rampCoef_;
+    float send = std::clamp(tr.reverb.load(std::memory_order_relaxed), 0.f, 1.f);
     float pk = 0;
     for (int i = 0; i < n; i++) {
         bool audible = playing || (pending && tau0 + i >= recTo);
@@ -669,6 +684,11 @@ void LoopEngine::mixTrack(Track &tr, int64_t tau0, int n) {
             if (layer) s += layer[j];
             mixL_[i] += s * gl;
             mixR_[i] += s * gr;
+            if (send > 0) {  // après volume et panoramique : la réverbération suit le fader
+                sendL_[i] += s * gl * send;
+                sendR_[i] += s * gr * send;
+                sendUsed_ = true;
+            }
             float a = std::fabs(s) * std::max(gl, gr);
             if (a > pk) pk = a;
         }
@@ -899,6 +919,7 @@ void LoopEngine::drainCommands() {
                     t.originT = d->originT[i];
                     t.volume = d->volume[i];
                     t.pan = d->pan[i];
+                    t.reverb = d->reverb[i];
                     t.reverse = d->reverse[i];
                     t.generation++;
                     t.state = TrackState::Stopped;

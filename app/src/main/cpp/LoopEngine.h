@@ -15,6 +15,8 @@
 #include <mutex>
 #include <vector>
 
+#include "Reverb.h"
+
 namespace loop {
 
 enum class TrackState : int { Empty = 0, Recording, Playing, Overdubbing, Stopped };
@@ -44,6 +46,7 @@ struct Track {
     std::atomic<int64_t> recTo{INT64_MAX};
     std::atomic<float> volume{0.8f};
     std::atomic<float> pan{0.f};          // -1 gauche … 1 droite
+    std::atomic<float> reverb{0.f};       // part du signal envoyée à la réverbération, 0 à 1
     std::atomic<bool> reverse{false};
     std::atomic<float> peak{0.f};
     std::atomic<bool> needsTrim{false};
@@ -161,7 +164,8 @@ public:
     std::atomic<int> previewPos{-1};
 
     /** Chargement d'une session : loadTrack() pour chaque piste, puis loadCommit(). */
-    bool loadTrack(int i, const float *data, int len, int64_t originT, float volume, float pan, bool reverse);
+    bool loadTrack(int i, const float *data, int len, int64_t originT, float volume, float pan, bool reverse,
+                   float reverb = 0);
     void loadCommit(int measureLen, int loopLen, float bpm, int beats);
 
     int sampleRate() const { return sr_; }
@@ -205,6 +209,7 @@ private:
         int64_t originT[kMaxTracks] = {};
         float volume[kMaxTracks] = {};
         float pan[kMaxTracks] = {};
+        float reverb[kMaxTracks] = {};
         bool reverse[kMaxTracks] = {};
         int measureLen = 0, loopLen = 0, beats = 4;
         float bpm = 120;
@@ -282,6 +287,12 @@ private:
     static constexpr int kChunk = 2048;
     float mixL_[kChunk];
     float mixR_[kChunk];
+    // Réverbération partagée : chaque piste y envoie une part de son signal.
+    Reverb reverb_;
+    float sendL_[kChunk];
+    float sendR_[kChunk];
+    bool sendUsed_ = false;  // une piste a alimenté la réverbération dans ce bloc
+    int reverbTail_ = 0;     // frames restant à traiter après la dernière alimentation
     float zeros_[kChunk] = {};
     float rampCoef_;
     float attackCoef_;

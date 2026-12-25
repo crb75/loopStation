@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -33,6 +34,7 @@ import com.loopstation.LoopViewModel
 import com.loopstation.S
 import com.loopstation.audio.CalState
 import com.loopstation.audio.Track
+import com.loopstation.audio.TrackState
 import kotlin.math.roundToInt
 
 @Composable
@@ -167,57 +169,73 @@ fun ExportDialog(vm: LoopViewModel, onClose: () -> Unit) {
     )
 }
 
-/** Hauteur et tempo d'une piste : deux réglages indépendants, appliqués ensemble à la validation. */
+/**
+ * Réglages d'une piste : la réverbération, qui agit aussitôt, puis la hauteur et le tempo, deux réglages
+ * indépendants calculés ensemble à la validation.
+ */
 @Composable
 fun TrackEditDialog(vm: LoopViewModel, track: Track, tick: State<Long>, onClose: () -> Unit) {
     var pitch by remember(track.index) { mutableIntStateOf(track.pitch) }
     var tempo by remember(track.index) { mutableIntStateOf(track.tempo) }
+    tick.value
+    // hauteur et tempo ne se changent que sur une boucle au repos ou en lecture
+    val state = track.state
+    val editable = state == TrackState.PLAYING || state == TrackState.STOPPED
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(S.trackEditTitle(track.index + 1)) },
         confirmButton = {
-            Button(onClick = { vm.transformTrack(track.index, pitch, tempo); onClose() }, enabled = !vm.busy) {
-                Text(S.apply)
-            }
+            Button(
+                onClick = { vm.transformTrack(track.index, pitch, tempo); onClose() },
+                enabled = editable && !vm.busy && (pitch != track.pitch || tempo != track.tempo),
+            ) { Text(S.apply) }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = { pitch = 0; tempo = 100 }) { Text(S.reset) }
-                TextButton(onClick = onClose) { Text(S.cancel) }
+                TextButton(onClick = { pitch = 0; tempo = 100 }, enabled = editable) { Text(S.reset) }
+                TextButton(onClick = onClose) { Text(S.close) }
             }
         },
         text = {
             tick.value
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(S.pitchLabel(pitch), fontWeight = FontWeight.SemiBold, color = TextHi)
+                val reverb = track.reverb
+                Text(S.reverbLabel((reverb * 100).roundToInt()), fontWeight = FontWeight.SemiBold, color = TextHi)
+                Slider(value = reverb, onValueChange = { track.reverb = it })
+                Text(S.reverbHelp, fontSize = 12.sp)
+
+                Text(S.pitchTempoSection, fontSize = 12.sp, color = TextDim, modifier = Modifier.padding(top = 8.dp))
+                Text(S.pitchLabel(pitch), fontWeight = FontWeight.SemiBold, color = if (editable) TextHi else TextDim)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip("−", false) { pitch = (pitch - 1).coerceAtLeast(-12) }
+                    Chip("−", false, enabled = editable) { pitch = (pitch - 1).coerceAtLeast(-12) }
                     Slider(
-                        value = pitch.toFloat(), valueRange = -12f..12f, steps = 23,
+                        value = pitch.toFloat(), valueRange = -12f..12f, steps = 23, enabled = editable,
                         onValueChange = { pitch = it.roundToInt() }, modifier = Modifier.weight(1f),
                     )
-                    Chip("+", false) { pitch = (pitch + 1).coerceAtMost(12) }
+                    Chip("+", false, enabled = editable) { pitch = (pitch + 1).coerceAtMost(12) }
                 }
 
-                Text(S.tempoLabel(tempo), fontWeight = FontWeight.SemiBold, color = TextHi)
+                Text(S.tempoLabel(tempo), fontWeight = FontWeight.SemiBold, color = if (editable) TextHi else TextDim)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip("−", false) { tempo = (tempo - 1).coerceAtLeast(50) }
+                    Chip("−", false, enabled = editable) { tempo = (tempo - 1).coerceAtLeast(50) }
                     Slider(
-                        value = tempo.toFloat(), valueRange = 50f..200f,
+                        value = tempo.toFloat(), valueRange = 50f..200f, enabled = editable,
                         onValueChange = { tempo = it.roundToInt() }, modifier = Modifier.weight(1f),
                     )
-                    Chip("+", false) { tempo = (tempo + 1).coerceAtMost(200) }
+                    Chip("+", false, enabled = editable) { tempo = (tempo + 1).coerceAtMost(200) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for ((label, value) in listOf("×½" to 50, "×¾" to 75, "×1" to 100, "×1½" to 150, "×2" to 200)) {
-                        Chip(label, tempo == value, Modifier.weight(1f)) { tempo = value }
+                        Chip(label, tempo == value, Modifier.weight(1f), enabled = editable) { tempo = value }
                     }
                 }
 
-                // durée d'origine de la boucle, déduite de sa durée actuelle et du tempo déjà appliqué
-                val sr = vm.engine.sampleRate.toFloat()
-                val original = track.len / sr * track.tempo / 100f
-                Text(S.lengthChange(track.len / sr, original * 100f / tempo), color = TextHi, fontSize = 13.sp)
+                if (editable) {
+                    // durée d'origine de la boucle, déduite de sa durée actuelle et du tempo déjà appliqué
+                    val sr = vm.engine.sampleRate.toFloat()
+                    val original = track.len / sr * track.tempo / 100f
+                    Text(S.lengthChange(track.len / sr, original * 100f / tempo), color = TextHi, fontSize = 13.sp)
+                }
                 Text(S.tempoSyncHint, fontSize = 12.sp)
                 Text(S.trackEditHelp, fontSize = 12.sp, color = TextDim)
             }

@@ -298,9 +298,10 @@ private fun TrackStrip(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        // L'en-tête ouvre le réglage de hauteur et de tempo quand la piste contient une boucle au repos ou en lecture.
-        val editable = st == TrackState.PLAYING || st == TrackState.STOPPED
+        // L'en-tête ouvre les réglages de la piste : réverbération, hauteur et tempo.
+        val editable = true
         val edit by rememberUpdatedState(onEdit)
+        val reverb = (tr.reverb * 100).roundToInt()
         val pitch = tr.pitch
         val tempo = tr.tempo
         Column(
@@ -322,6 +323,8 @@ private fun TrackStrip(
                     (if (pitch > 0) "+$pitch" else "$pitch") + "♪ $tempo%",
                     color = Cyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
                 )
+            } else if (reverb > 0 && st != TrackState.RECORDING) {
+                Text("RVB $reverb%", color = Cyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
             } else {
                 Text(time, color = TextDim, fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
             }

@@ -147,7 +147,7 @@ enum Param {
     RUNNING = 1, TRANSPORT, BPM, BEATS, LOCKED, MEASURE_LEN, LOOP_LEN, CLICK_ON, CLICK_VOLUME, COUNT_IN,
     QUANTIZE, MONITOR, LATENCY, INPUT_PEAK, OUTPUT_PEAK, CAL_STATE, ANY_ACTIVE,
     FILTER_ON, FILTER_AMT, DELAY_ON, DELAY_AMT, LOFI_ON, LOFI_AMT, NEEDS_RESTART, PREVIEW_POS,
-    T_STATE = 100, T_LEN, T_ORIGIN, T_VOLUME, T_PAN, T_REVERSE, T_PEAK, T_HAS_LAYER, T_LAYER_ON, T_PITCH, T_TEMPO,
+    T_STATE = 100, T_LEN, T_ORIGIN, T_VOLUME, T_PAN, T_REVERSE, T_PEAK, T_HAS_LAYER, T_LAYER_ON, T_PITCH, T_TEMPO, T_REVERB,
 };
 enum Command {
     MAIN = 0, STOP, CLEAR, UNDO_REDO, TOGGLE_REVERSE, ALL_START_STOP, CLEAR_ALL, CALIBRATE, RESET_CAL, MAINTENANCE,
@@ -180,6 +180,7 @@ Java_com_loopstation_audio_NativeBridge_get(JNIEnv *, jobject, jlong h, jint id,
             case T_LAYER_ON: return t.layerOn.load();
             case T_PITCH: return t.pitch.load();
             case T_TEMPO: return t.tempo.load();
+            case T_REVERB: return t.reverb.load();
             default: return 0;
         }
     }
@@ -221,6 +222,7 @@ Java_com_loopstation_audio_NativeBridge_set(JNIEnv *, jobject, jlong h, jint id,
         loop::Track &t = e.tracks[track];
         if (id == T_VOLUME) t.volume = (float) v;
         else if (id == T_PAN) t.pan = (float) v;
+        else if (id == T_REVERB) t.reverb = std::clamp((float) v, 0.f, 1.f);
         return;
     }
     bool on = v != 0;
@@ -275,11 +277,11 @@ Java_com_loopstation_audio_NativeBridge_trackData(JNIEnv *env, jobject, jlong h,
 JNIEXPORT jboolean JNICALL
 Java_com_loopstation_audio_NativeBridge_loadTrack(JNIEnv *env, jobject, jlong h, jint track, jfloatArray data,
                                                   jint len, jlong origin, jfloat volume, jfloat pan,
-                                                  jboolean reverse) {
+                                                  jboolean reverse, jfloat reverb) {
     if (!data || len <= 0 || env->GetArrayLength(data) < len) return JNI_FALSE;
     jfloat *p = env->GetFloatArrayElements(data, nullptr);
     if (!p) return JNI_FALSE;
-    bool ok = app(h)->engine.loadTrack(track, p, len, origin, volume, pan, reverse);
+    bool ok = app(h)->engine.loadTrack(track, p, len, origin, volume, pan, reverse, reverb);
     env->ReleaseFloatArrayElements(data, p, JNI_ABORT);
     return ok;
 }

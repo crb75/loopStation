@@ -43,7 +43,7 @@ class Storage(private val context: Context) {
             File(dir, "track$i.f32").writeBytes(bytes.array())
             arr.put(
                 JSONObject().put("len", d.len).put("origin", d.originT)
-                    .put("volume", d.volume.toDouble()).put("reverse", d.reverse).put("pan", d.pan.toDouble())
+                    .put("volume", d.volume.toDouble()).put("reverse", d.reverse).put("pan", d.pan.toDouble()).put("reverb", d.reverb.toDouble())
             )
         }
         val meta = JSONObject()
@@ -77,7 +77,7 @@ class Storage(private val context: Context) {
                 data.add(
                     TrackData(
                         buf, len, o.getLong("origin"), o.getDouble("volume").toFloat(), o.getBoolean("reverse"),
-                        o.optDouble("pan", 0.0).toFloat(),
+                        o.optDouble("pan", 0.0).toFloat(), o.optDouble("reverb", 0.0).toFloat(),
                     )
                 )
             }

@@ -555,6 +555,71 @@ static void loopPointHasNoGapAndStartsAtFullLevel() {
     }
 }
 
+static double rmsOf(const std::vector<float> &x, size_t from, size_t to) {
+    double sum = 0;
+    for (size_t i = from; i < to; i++) sum += x[i] * x[i];
+    return std::sqrt(sum / (to - from));
+}
+
+static void reverbIsPerTrackAndRingsOut() {
+    // Deux pistes identiques : un court son au début d'une boucle de 2 s, puis du silence.
+    std::vector<float> clip(96000, 0.f);
+    for (int i = 0; i < 4800; i++) clip[i] = 0.5f * (float) std::sin(2 * M_PI * 440.0 * i / kSr);
+    auto playOnce = [&](Rig &r, float reverb) {
+        r.e.importTrack(0, clip.data(), 96000);
+        r.run(kBlock);
+        r.e.tracks[0].volume = 1;
+        r.e.tracks[0].reverb = reverb;
+        r.e.allStartStop();
+        r.clearOut();
+        r.run(48000);
+    };
+    // sans réverbération : rien après le son
+    Rig dry;
+    playOnce(dry, 0);
+    CHECK(rmsOf(dry.outL, 9600, 48000) < 1e-5);
+    double dryLevel = rmsOf(dry.outL, 0, 4800);
+    // avec : une queue audible après le son, qui décroît, différente à gauche et à droite
+    Rig wet;
+    playOnce(wet, 1);
+    double early = rmsOf(wet.outL, 7200, 16800), late = rmsOf(wet.outL, 36000, 45600);
+    CHECK(early > 0.03 * dryLevel);
+    CHECK(early < 0.6 * dryLevel);  // la réverbération ne couvre pas le son direct
+    CHECK(late < 0.5 * early);
+    CHECK(late > 0);
+    double diff = 0;
+    for (size_t i = 9600; i < 20000; i++) diff += std::fabs(wet.outL[i] - wet.outR[i]);
+    CHECK(diff > 0.01);
+    // la queue continue après l'arrêt des boucles, puis s'éteint complètement
+    wet.e.allStartStop();
+    wet.clearOut();
+    wet.run(9600);
+    CHECK(!wet.e.running);
+    CHECK(rmsOf(wet.outL, 4800, 9600) > 0);
+    wet.run(kSr * 6);
+    wet.clearOut();
+    wet.run(4800);
+    CHECK(rmsOf(wet.outL, 0, 4800) == 0);
+    // le dosage est par piste : la piste 2, sans réverbération, reste sèche
+    Rig two;
+    two.e.importTrack(1, clip.data(), 96000);
+    two.run(kBlock);
+    two.e.tracks[0].reverb = 1;  // piste vide : sans effet
+    two.e.tracks[1].volume = 1;
+    two.e.allStartStop();
+    two.clearOut();
+    two.run(48000);
+    CHECK(rmsOf(two.outL, 9600, 48000) < 1e-5);
+    // sauvegardé et rechargé avec la piste
+    Rig saved;
+    std::vector<float> data(24000, 0.1f);
+    CHECK(saved.e.loadTrack(0, data.data(), 24000, 0, 0.8f, 0, false, 0.35f));
+    saved.e.loadCommit(96000, 24000, 120, 4);
+    saved.run(kBlock);
+    CHECK_NEAR(saved.e.tracks[0].reverb, 0.35, 1e-6);
+    saved.e.maintenance();
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -591,6 +656,7 @@ int main() {
         {"firstImportUsesDetectedTempoToCountMeasures", firstImportUsesDetectedTempoToCountMeasures},
         {"pitchAndTempoAreIndependentPerTrack", pitchAndTempoAreIndependentPerTrack},
         {"loopPointHasNoGapAndStartsAtFullLevel", loopPointHasNoGapAndStartsAtFullLevel},
+        {"reverbIsPerTrackAndRingsOut", reverbIsPerTrackAndRingsOut},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {
