@@ -57,4 +57,13 @@ private:
     int tail_ = 0;
 };
 
+/**
+ * Réverbération hors-ligne d'un son destiné à tourner en boucle, pour les exports : ajoute à
+ * outL / outR la réverbération de sendL / sendR (n frames) telle qu'on l'entend une fois la
+ * boucle installée. La queue de la fin du son se retrouve donc au début, et le fichier boucle
+ * sans rupture.
+ */
+void renderReverbLoop(const float *sendL, const float *sendR, float *outL, float *outR, int n,
+                      int sampleRate, float size, float seconds);
+
 }  // namespace loop

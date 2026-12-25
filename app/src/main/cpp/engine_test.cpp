@@ -685,6 +685,42 @@ static void reverbSizeAndDurationAreAdjustable() {
     CHECK(rmsOf(live.outL, 0, 4800) == 0);
 }
 
+static void exportReverbMatchesLoopedPlayback() {
+    // Un son bref à la fin d'une boucle d'une seconde : à l'écoute, sa queue retombe sur le début du tour suivant.
+    const int len = kSr;
+    std::vector<float> clip(len, 0.f);
+    for (int i = 0; i < 2400; i++) clip[len - 4800 + i] = 0.5f * (float) std::sin(2 * M_PI * 440.0 * i / kSr);
+    Rig r;
+    r.e.reverbSize = 0.7f;
+    r.e.reverbSeconds = 2.f;
+    r.e.importTrack(0, clip.data(), len);
+    r.run(kBlock);
+    r.e.tracks[0].volume = 1;
+    r.e.tracks[0].reverb = 0.8f;
+    r.e.allStartStop();
+    r.run(len * 12);  // la réverbération s'installe
+    r.clearOut();
+    r.run(len);
+    // Le rendu d'export : son direct + réverbération en boucle, envoi = son × dosage sur les deux canaux
+    std::vector<float> send(len), outL(clip), outR(clip);
+    for (int i = 0; i < len; i++) send[i] = clip[i] * 0.8f;
+    loop::renderReverbLoop(send.data(), send.data(), outL.data(), outR.data(), len, kSr, 0.7f, 2.f);
+    // la queue de la fin se retrouve au début du fichier
+    CHECK(rmsOf(outL, 0, 9600) > 1e-3);
+    // même niveau qu'à l'écoute, sur tout le tour et au début
+    double live = rmsOf(r.outL, 0, len), file = rmsOf(outL, 0, len);
+    CHECK(live > 0);
+    CHECK_NEAR(file / live, 1.0, 0.05);
+    CHECK_NEAR(rmsOf(outL, 0, 9600) / rmsOf(r.outL, 0, 9600), 1.0, 0.1);
+    // gauche et droite diffèrent ; sans envoi, rien n'est ajouté
+    double diff = 0;
+    for (int i = 0; i < 9600; i++) diff += std::fabs(outL[i] - outR[i]);
+    CHECK(diff > 0.01);
+    std::vector<float> zero(len, 0.f), dl(len, 0.f), dr(len, 0.f);
+    loop::renderReverbLoop(zero.data(), zero.data(), dl.data(), dr.data(), len, kSr, 0.7f, 2.f);
+    CHECK(rmsOf(dl, 0, len) < 1e-12);
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -723,6 +759,7 @@ int main() {
         {"loopPointHasNoGapAndStartsAtFullLevel", loopPointHasNoGapAndStartsAtFullLevel},
         {"reverbIsPerTrackAndRingsOut", reverbIsPerTrackAndRingsOut},
         {"reverbSizeAndDurationAreAdjustable", reverbSizeAndDurationAreAdjustable},
+        {"exportReverbMatchesLoopedPlayback", exportReverbMatchesLoopedPlayback},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {

@@ -95,4 +95,23 @@ void Reverb::process(const float *inL, const float *inR, float *outL, float *out
     }
 }
 
+void renderReverbLoop(const float *sendL, const float *sendR, float *outL, float *outR, int n,
+                      int sampleRate, float size, float seconds) {
+    if (n <= 0) return;
+    Reverb reverb(sampleRate);
+    reverb.setParams(size, seconds);
+    // tours à blanc, le temps d'une queue complète : au tour suivant la réverbération est en régime établi
+    const int kChunk = 4096;
+    std::vector<float> scratch(2 * kChunk);
+    int warm = (reverb.tailFrames() + n - 1) / n;
+    for (int pass = 0; pass < warm; pass++) {
+        for (int at = 0; at < n; at += kChunk) {
+            int m = std::min(kChunk, n - at);
+            std::fill(scratch.begin(), scratch.end(), 0.f);
+            reverb.process(sendL + at, sendR + at, scratch.data(), scratch.data() + kChunk, m);
+        }
+    }
+    reverb.process(sendL, sendR, outL, outR, n);
+}
+
 }  // namespace loop

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "LoopEngine.h"
+#include "Reverb.h"
 #include "Tempo.h"
 
 using loop::LoopEngine;
@@ -322,6 +323,32 @@ Java_com_loopstation_audio_NativeBridge_detectTempo(JNIEnv *env, jobject, jfloat
     float bpm = loop::detectTempo(p, len, sampleRate);
     env->ReleasePrimitiveArrayCritical(data, p, JNI_ABORT);
     return bpm;
+}
+
+/**
+ * Pour les exports : ajoute à mix (stéréo entrelacée) la réverbération de send (même format),
+ * rendue comme si le son tournait en boucle. Appelé hors du fil audio.
+ */
+JNIEXPORT void JNICALL
+Java_com_loopstation_audio_NativeBridge_reverbLoop(JNIEnv *env, jobject, jfloatArray send, jfloatArray mix,
+                                                   jint sampleRate, jfloat size, jfloat seconds) {
+    if (!send || !mix) return;
+    jsize len = env->GetArrayLength(send);
+    if (len < 2 || len != env->GetArrayLength(mix)) return;
+    int n = len / 2;
+    std::vector<float> in(len), sl(n), sr(n), ol(n, 0.f), orr(n, 0.f);
+    env->GetFloatArrayRegion(send, 0, len, in.data());
+    for (int i = 0; i < n; i++) {
+        sl[i] = in[2 * i];
+        sr[i] = in[2 * i + 1];
+    }
+    loop::renderReverbLoop(sl.data(), sr.data(), ol.data(), orr.data(), n, sampleRate, size, seconds);
+    env->GetFloatArrayRegion(mix, 0, len, in.data());
+    for (int i = 0; i < n; i++) {
+        in[2 * i] += ol[i];
+        in[2 * i + 1] += orr[i];
+    }
+    env->SetFloatArrayRegion(mix, 0, len, in.data());
 }
 
 /** Pré-écoute en boucle de data[offset, offset + len) ; data nul = arrêt. */

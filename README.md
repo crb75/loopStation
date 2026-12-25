@@ -19,7 +19,7 @@ Interface en Kotlin et Jetpack Compose ; moteur audio temps réel en C++, avec [
   - le **tempo du fichier est détecté** automatiquement et affiché, avec le nombre de temps du segment ;
   - le segment est **étiré** sans changer de hauteur pour passer au tempo du projet (désactivable dans les réglages).
 - **Mémoires** : sauvegarde et rechargement de sessions complètes.
-- **Sortie stéréo** ; **export WAV** dans `Music/LoopStation` : le mix en stéréo, ou chaque piste dans son propre fichier mono (sans volume ni panoramique, toutes calées sur le même instant de départ).
+- **Sortie stéréo** ; **export WAV** dans `Music/LoopStation` : le mix en stéréo, ou chaque piste dans son propre fichier mono (sans volume ni panoramique, toutes calées sur le même instant de départ). La réverbération est incluse dans les deux cas, rendue comme à l'écoute en boucle : la queue de la fin revient au début du fichier.
 - **Compensation de latence**, réglable à la main ou mesurée automatiquement.
 - **Interface en français ou en anglais**, basculable à tout moment dans les réglages, sans redémarrage.
 
@@ -115,7 +115,7 @@ Toutes les pistes partagent un même transport (compteur de frames) : une piste 
 - Un fichier importé est réduit en mono.
 - La détection de tempo peut se tromper d'un facteur 2 (sans conséquence sur l'étirement) et échoue sur les sons sans pulsation nette ; le fichier est alors étiré vers le nombre entier de mesures le plus proche.
 - Au-delà d'environ ±30 % de variation de vitesse, l'étirement produit des artefacts audibles ; il en va de même pour les fortes transpositions.
-- La réverbération n'est pas incluse dans les exports WAV, pas plus que les effets du mix.
+- Les effets du mix (FILTRE, DELAY, LO-FI) ne sont pas inclus dans les exports WAV.
 - Hauteur et tempo d'une piste sont calculés à la validation (une seconde ou deux), pas en continu pendant le jeu. À un tempo autre que ×½, ×1 ou ×2, la piste n'est plus calée sur les autres.
 - Le tempo ne peut plus être modifié une fois la première boucle enregistrée (pas d'étirement temporel).
 - La latence dépend de l'appareil et du périphérique (très élevée en Bluetooth) : la mesure automatique reste nécessaire.
