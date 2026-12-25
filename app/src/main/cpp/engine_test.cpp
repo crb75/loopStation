@@ -505,6 +505,56 @@ static void pitchAndTempoAreIndependentPerTrack() {
     r.e.maintenance();
 }
 
+static void loopPointHasNoGapAndStartsAtFullLevel() {
+    // Un son tenu dont la période ne divise pas la longueur de la boucle : sans raccord, le point de
+    // bouclage ferait un saut ; avec un fondu aux deux extrémités, un trou. On vérifie qu'il n'y a ni l'un ni l'autre.
+    auto tone = [](int64_t a) { return 0.5f * (float) std::sin(2 * M_PI * 333.0 * a / kSr); };
+    // Deux cas : sans latence (ce qui précède le début vient de l'historique d'entrée) et avec
+    // (cela arrive après l'appui et est capté au fil de l'eau).
+    for (int lat : {0, 4800}) {
+    Rig r(lat);
+    r.run(6400, tone);
+    r.e.pressMain(0);
+    int64_t t0 = r.e.now.load() + lat / 2;  // arrivée au micro de ce qui est joué à l'instant de l'appui
+    r.run(48000, tone);
+    r.e.pressMain(0);
+    r.clearOut();
+    r.run(kBlock * 8, tone);
+    std::vector<float> firstOut = r.outL;
+    r.run(lat, tone);  // fin de la capture, décalée de la latence
+    r.outL = firstOut;
+    Track &tr = r.e.tracks[0];
+    int len = tr.len;
+    CHECK(len == 48000);
+    const float *buf = tr.buf.load()->data;
+    // le début est intact : c'est exactement ce qui a été joué, sans fondu d'entrée
+    for (int k = 0; k < 400; k += 7) CHECK_NEAR(buf[k], tone(t0 + k), 1e-6);
+    // la fin rejoint le son qui précédait le début : pas de saut en bouclant
+    CHECK_NEAR(buf[len - 1], tone(t0 - 1), 0.02);
+    float maxStep = 0;
+    for (int k = len - 300; k < len; k++) {
+        float next = k + 1 < len ? buf[k + 1] : buf[0];
+        maxStep = std::max(maxStep, std::fabs(next - buf[k]));
+    }
+    CHECK(maxStep < 0.05f);  // pas de discontinuité (le pas normal de ce son vaut 0,02)
+    // pas de trou de niveau autour du point de bouclage
+    double sum = 0;
+    for (int k = len - 240; k < len; k++) sum += buf[k] * buf[k];
+    CHECK(std::sqrt(sum / 240) > 0.2);
+    // à la fin de l'enregistrement, la lecture part à plein volume en un millième de seconde
+    // (r.outL commence à l'instant de l'appui ; l'index 0 de la boucle sort aussitôt)
+    float vol = tr.volume;
+    for (int i = 96; i < 400; i += 13) CHECK_NEAR(r.outL[i], buf[i] * vol, 0.02);
+    // de même en relançant une piste arrêtée
+    r.e.allStartStop(); r.run(9600, tone);
+    CHECK(!r.e.running);
+    r.e.allStartStop();
+    r.clearOut();
+    r.run(kBlock * 8);
+    for (int i = 96; i < 400; i += 13) CHECK_NEAR(r.outL[i], buf[i] * vol, 0.02);
+    }
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -540,6 +590,7 @@ int main() {
         {"importUsesDetectedTempo", importUsesDetectedTempo},
         {"firstImportUsesDetectedTempoToCountMeasures", firstImportUsesDetectedTempoToCountMeasures},
         {"pitchAndTempoAreIndependentPerTrack", pitchAndTempoAreIndependentPerTrack},
+        {"loopPointHasNoGapAndStartsAtFullLevel", loopPointHasNoGapAndStartsAtFullLevel},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {

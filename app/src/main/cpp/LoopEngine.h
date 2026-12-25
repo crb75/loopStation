@@ -24,6 +24,7 @@ enum class CalState : int { Idle = 0, Running, Ok, Failed };
 constexpr int kMaxTracks = 12;
 constexpr int kMaxSeconds = 120;
 constexpr int kCalClicks = 7;
+constexpr int kMaxSeam = 512;  // longueur maximale du raccord de bouclage, en frames
 
 /** Tampon audio dont la taille voyage avec le pointeur (échange atomique entre fils). */
 struct Block {
@@ -55,6 +56,8 @@ struct Track {
 
     // fil audio uniquement
     float gainL = 0, gainR = 0;
+    bool fastStart = false;           // la lecture vient de (re)démarrer : montée de volume quasi immédiate
+    float pre[kMaxSeam] = {};         // son capté juste avant le début de la boucle, pour le raccord de bouclage
     bool recActive = false;
     int64_t recFrom = 0;
     int recComp = 0;
@@ -255,6 +258,7 @@ private:
     void mixTrack(Track &tr, int64_t tau0, int n);
     void capture(Track &tr, const float *in, int64_t tau0, int n);
     void fadeEdges(float *buf, int len);
+    void seamCrossfade(Track &tr, float *buf, int len);
     void updateStates(int64_t tauEnd);
     void addClick(int64_t tau0, int n);
     void startRec(Track &tr, int64_t t, Block *buf);
@@ -280,7 +284,11 @@ private:
     float mixR_[kChunk];
     float zeros_[kChunk] = {};
     float rampCoef_;
+    float attackCoef_;
     int fadeLen_;
+    int seamLen_;
+    static constexpr int kRing = 4096;  // puissance de 2
+    float ring_[kRing] = {};            // dernières frames d'entrée, indexées par instant d'arrivée
 
     Block *preview_ = nullptr;  // fil audio
     int previewCursor_ = 0;

@@ -100,6 +100,8 @@ Android 8.0 (API 26) minimum.
 
 Les chemins sont relatifs à `app/src/main/` ; `…` vaut `com/loopstation`.
 
+Au point de bouclage, la fin d'un enregistrement est raccordée au son capté juste avant son début : pas de baisse de niveau ni de fondu sur l'attaque du premier temps. La lecture d'une piste démarre à plein volume en une milliseconde environ.
+
 Le callback audio ne fait ni allocation, ni libération, ni verrou : l'application lui passe les tampons déjà alloués par une file sans verrou, et récupère de la même façon ceux à libérer.
 
 Toutes les pistes partagent un même transport (compteur de frames) : une piste lit `tampon[(transport − origine) mod longueur]`, ce qui les garde en phase quelles que soient leurs longueurs. Chaque piste est mono et placée dans le champ stéréo par son panoramique (loi à puissance constante). L'entrée du micro est écrite avec un décalage égal à la latence aller-retour, pour que ce qui a été joué sur un temps retombe sur ce temps.

@@ -132,7 +132,9 @@ LoopEngine::LoopEngine(int sampleRate, int trackCount)
         : fx(sampleRate), sr_(sampleRate), trackCount_(std::clamp(trackCount, 1, kMaxTracks)) {
     latencyFrames = sampleRate / 10;
     rampCoef_ = (float) (1.0 - std::exp(-1.0 / (0.004 * sampleRate)));
+    attackCoef_ = (float) (1.0 - std::exp(-1.0 / (0.0003 * sampleRate)));
     fadeLen_ = (int) (sampleRate * 0.004);
+    seamLen_ = std::min(kMaxSeam, (int) (sampleRate * 0.005));
     calPeriod_ = (int) (sampleRate * 0.4);
 }
 
@@ -575,6 +577,7 @@ void LoopEngine::processChunk(const float *in, float *out, int n) {
     inputPeak = std::max(inPk, inputPeak.load(std::memory_order_relaxed) * 0.9f);
 
     int64_t nowV = now.load(std::memory_order_relaxed);
+    for (int i = 0; i < n; i++) ring_[(nowV + i) & (kRing - 1)] = in[i];
     if (cal_) {
         processCalibration(in, out, n);
         now.store(nowV + n);
@@ -651,11 +654,15 @@ void LoopEngine::mixTrack(Track &tr, int64_t tau0, int n) {
     bool pending = st == TrackState::Recording && !tr.stopAfterRec;
     int idx = (int) floorMod(tau0 - tr.originT.load(std::memory_order_relaxed), len);
     float gl = tr.gainL, gr = tr.gainR;
+    float up = tr.fastStart ? attackCoef_ : rampCoef_;
     float pk = 0;
     for (int i = 0; i < n; i++) {
         bool audible = playing || (pending && tau0 + i >= recTo);
-        gl += ((audible ? volL : 0.f) - gl) * rampCoef_;
-        gr += ((audible ? volR : 0.f) - gr) * rampCoef_;
+        // Au (re)démarrage, le volume monte en une milliseconde environ : une rampe plus lente
+        // adoucirait l'attaque du premier temps et la ferait paraître en retard.
+        float tl = audible ? volL : 0.f, tr2 = audible ? volR : 0.f;
+        gl += (tl - gl) * (tl > gl ? up : rampCoef_);
+        gr += (tr2 - gr) * (tr2 > gr ? up : rampCoef_);
         if (gl > 1e-5f || gr > 1e-5f) {
             int j = rev ? len - 1 - idx : idx;
             float s = buf[j];
@@ -669,6 +676,7 @@ void LoopEngine::mixTrack(Track &tr, int64_t tau0, int n) {
     }
     tr.gainL = gl;
     tr.gainR = gr;
+    if (playing && gl >= 0.98f * volL && gr >= 0.98f * volR) tr.fastStart = false;  // ensuite, lissage normal
     tr.peak = std::max(pk, tr.peak.load(std::memory_order_relaxed) * 0.9f);
 }
 
@@ -683,6 +691,12 @@ void LoopEngine::capture(Track &tr, const float *in, int64_t tau0, int n) {
             int from = (int) std::clamp<int64_t>(tr.recFrom - start, 0, n);
             int to = (int) std::clamp<int64_t>(recTo == INT64_MAX ? n : recTo - start, 0, n);
             int64_t origin = tr.originT.load(std::memory_order_relaxed);
+            // les quelques millisecondes qui précèdent le début de la boucle servent au raccord de bouclage
+            int preFrom = (int) std::clamp<int64_t>(tr.recFrom - seamLen_ - start, 0, n);
+            for (int i = preFrom; i < from; i++) {
+                int64_t k = start + i - origin;
+                if (k >= -seamLen_ && k < 0) tr.pre[k + seamLen_] = in[i];
+            }
             for (int i = from; i < to; i++) {
                 int64_t k = start + i - origin;
                 if (k >= 0 && k < base->size) base->data[k] = in[i];
@@ -690,7 +704,7 @@ void LoopEngine::capture(Track &tr, const float *in, int64_t tau0, int n) {
             if (recTo != INT64_MAX && start + n >= recTo) {
                 tr.recActive = false;
                 int len = tr.len.load(std::memory_order_relaxed);
-                fadeEdges(base->data, len);
+                seamCrossfade(tr, base->data, len);
                 tr.needsTrim = base->size > len;
             } else if (recTo == INT64_MAX && tau0 + n - origin >= base->size - n) {
                 closeRec(tr, now.load(std::memory_order_relaxed) + n);  // durée maximale atteinte
@@ -725,7 +739,26 @@ void LoopEngine::capture(Track &tr, const float *in, int64_t tau0, int n) {
     }
 }
 
-/** Court fondu aux extrémités pour éviter le clic au point de bouclage. */
+/**
+ * Raccord de bouclage d'un enregistrement : la fin de la boucle glisse vers le son capté juste avant
+ * son début, si bien qu'elle s'enchaîne sur le début sans saut. Contrairement à un fondu aux deux
+ * extrémités, le niveau ne baisse pas au point de bouclage et le début (l'attaque du premier temps)
+ * reste intact.
+ */
+void LoopEngine::seamCrossfade(Track &tr, float *buf, int len) {
+    int x = std::min(seamLen_, len / 2);
+    const float *pre = tr.pre + (seamLen_ - x);
+    for (int i = 0; i < x; i++) {
+        float w = (float) (i + 1) / (x + 1);
+        float &s = buf[len - x + i];
+        s = s * (1 - w) + pre[i] * w;
+    }
+}
+
+/**
+ * Court fondu aux deux extrémités, pour les sons dont on n'a pas ce qui précède le début
+ * (fichier importé, piste transformée) : évite le clic au point de bouclage.
+ */
 void LoopEngine::fadeEdges(float *buf, int len) {
     int f = std::min(fadeLen_, len / 2);
     for (int i = 0; i < f; i++) {
@@ -897,6 +930,7 @@ void LoopEngine::drainCommands() {
                 tr.gainL = tr.gainR = 0;
                 tr.needsTrim = c.a->size > len;
                 tr.generation++;
+                tr.fastStart = true;
                 tr.state = running.load() ? TrackState::Playing : TrackState::Stopped;
                 break;
             }
@@ -982,6 +1016,15 @@ void LoopEngine::startRec(Track &tr, int64_t t, Block *buf) {
     tr.recFrom = tr.originT.load();
     tr.recTo = INT64_MAX;
     tr.recActive = true;
+    tr.fastStart = true;
+    // Ce qui précède le début de la boucle : la partie déjà arrivée est dans l'historique d'entrée,
+    // le reste sera capté au fil de l'eau.
+    int64_t nowV = now.load();
+    int64_t firstArrival = tStart.load() + tr.recFrom + tr.recComp;  // arrivée de l'index 0
+    for (int j = 0; j < seamLen_; j++) {
+        int64_t a = firstArrival - seamLen_ + j;
+        tr.pre[j] = (a < nowV && nowV - a <= kRing && a >= 0) ? ring_[a & (kRing - 1)] : 0.f;
+    }
     tr.generation++;
     tr.state = TrackState::Recording;
 }
@@ -1068,6 +1111,7 @@ void LoopEngine::play(Track &tr, int64_t t) {
         running = true;
         tStart = t;
     }
+    tr.fastStart = true;
     tr.state = TrackState::Playing;
 }
 
