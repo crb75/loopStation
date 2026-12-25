@@ -13,7 +13,7 @@ class AudioIo(private val engine: LoopEngine) {
     @Volatile var error: String? = null
         private set
 
-    /** Description du flux ouvert (API, fréquence, taille de rafale), vide si aucun. */
+    /** Flux ouvert, sous la forme « API|fréquence|rafale|exclusif(0/1)|décrochages » ; vide si aucun. */
     val info: String get() = NativeBridge.audioInfo(engine.handle)
 
     @Synchronized

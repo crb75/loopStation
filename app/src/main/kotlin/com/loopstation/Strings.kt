@@ -1,0 +1,331 @@
+package com.loopstation
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.util.Locale
+
+enum class Lang(val label: String, val locale: Locale) {
+    FR("FRANÇAIS", Locale.FRENCH),
+    EN("ENGLISH", Locale.ENGLISH),
+}
+
+/**
+ * Langue de l'interface, modifiable à chaud : [lang] est un état Compose, donc tout écran qui lit [S]
+ * se redessine dès qu'elle change, sans recréer l'activité ni fermer les dialogues ouverts.
+ */
+object I18n {
+    var lang by mutableStateOf(Lang.FR)
+
+    /** Formate avec les conventions de la langue courante (virgule ou point décimal). */
+    fun fmt(pattern: String, vararg args: Any?): String = String.format(lang.locale, pattern, *args)
+}
+
+/** Textes de l'interface dans la langue courante. */
+val S: Strings get() = if (I18n.lang == Lang.EN) En else Fr
+
+interface Strings {
+    // Écran principal
+    val micNeeded: String
+    val allowMic: String
+    val memories: String
+    val exportWav: String
+    val settings: String
+    val bpmLocked: String
+    val click: String
+    val countIn: String
+    val syncFree: String
+    val syncMeasure: String
+    val syncLoop: String
+    val stateEmpty: String
+    val stateReady: String
+    val filter: String
+    fun holdStopToClear(track: Int): String
+
+    // Audio
+    fun audioError(raw: String): String
+    fun audioInfo(api: String, rate: String, burst: String, exclusive: Boolean, xruns: Int): String
+
+    // Réglages
+    val close: String
+    val cancel: String
+    val settingsTitle: String
+    val language: String
+    fun latencyComp(ms: Int): String
+    val latencyHelp: String
+    val measuring: String
+    val measureAuto: String
+    fun calOk(ms: Int): String
+    val calFailed: String
+    val calRunning: String
+    val calStopLoops: String
+    val calIdle: String
+    fun nativeEngine(info: String): String
+    val clickVolume: String
+    val stretchTitle: String
+    val stretchHelp: String
+    val tip: String
+    val clearAll: String
+
+    // Mémoires
+    val memoriesTitle: String
+    val name: String
+    val save: String
+    val noMemories: String
+    val load: String
+    val delete: String
+    fun memorySaved(name: String): String
+    fun memoryLoaded(name: String): String
+    val nothingToSave: String
+    val memoryUnreadable: String
+    fun memoryWrongRate(hz: Int): String
+    val memoryCorrupt: String
+
+    // Export
+    val exportTitle: String
+    val exportMix: String
+    val exportMixHelp: String
+    val exportStems: String
+    val exportStemsHelp: String
+    val exportWhere: String
+    fun mixExported(path: String): String
+    val nothingToExport: String
+    fun oneTrackExported(path: String): String
+    fun tracksExported(count: Int, dir: String): String
+    /** Mot utilisé dans le nom des fichiers exportés par piste. */
+    val trackFileWord: String
+
+    // Import et découpe
+    fun trimTitle(track: Int): String
+    val trimHelp: String
+    fun trimTruncated(minutes: Int): String
+    val start: String
+    val end: String
+    fun duration(seconds: Float): String
+    fun tempoDetected(bpm: Float, beats: Float): String
+    fun willMatch(bpm: Float): String
+    val tempoUnknown: String
+    fun measuresAtTempo(measures: Float): String
+    val fullView: String
+    val listen: String
+    fun addToTrack(track: Int): String
+    fun importImpossible(track: Int): String
+    fun segmentImported(track: Int): String
+    fun faster(percent: Int): String
+    fun slower(percent: Int): String
+    val noAudioTrack: String
+    val unsupportedPcm: String
+    val emptyAudio: String
+
+    // Divers
+    val outOfMemory: String
+    fun error(detail: String): String
+    val decimalSeparator: String
+}
+
+private fun stage(raw: String, output: String, input: String, start: String): String {
+    val detail = raw.substringAfter(':', "")
+    val name = when (raw.substringBefore(':')) {
+        "output" -> output
+        "input" -> input
+        "start" -> start
+        else -> return raw
+    }
+    return "$name ($detail)"
+}
+
+private object Fr : Strings {
+    override val micNeeded = "L'accès au micro est nécessaire pour enregistrer des boucles."
+    override val allowMic = "Autoriser le micro"
+    override val memories = "MÉMOIRES"
+    override val exportWav = "EXPORT WAV"
+    override val settings = "RÉGLAGES"
+    override val bpmLocked = "BPM · FIXÉ"
+    override val click = "CLIC"
+    override val countIn = "DÉCOMPTE"
+    override val syncFree = "SYNC : LIBRE"
+    override val syncMeasure = "SYNC : MESURE"
+    override val syncLoop = "SYNC : BOUCLE"
+    override val stateEmpty = "VIDE"
+    override val stateReady = "PRÊT…"
+    override val filter = "FILTRE"
+    override fun holdStopToClear(track: Int) = "Maintenir STOP pour vider la piste $track"
+
+    override fun audioError(raw: String) = "Audio : " + stage(raw, "sortie", "micro", "démarrage")
+    override fun audioInfo(api: String, rate: String, burst: String, exclusive: Boolean, xruns: Int) =
+        "$api · $rate Hz · rafale $burst frames · ${if (exclusive) "exclusif" else "partagé"} · $xruns décrochage(s)"
+
+    override val close = "Fermer"
+    override val cancel = "Annuler"
+    override val settingsTitle = "Réglages"
+    override val language = "Langue"
+    override fun latencyComp(ms: Int) = "Compensation de latence : $ms ms"
+    override val latencyHelp = "Décale les enregistrements pour qu'ils retombent en place sur la boucle. " +
+        "À mesurer une fois par appareil (et à refaire avec un casque Bluetooth)."
+    override val measuring = "Mesure en cours…"
+    override val measureAuto = "Mesurer automatiquement"
+    override fun calOk(ms: Int) = "Latence mesurée : $ms ms."
+    override val calFailed = "Mesure impossible : débranchez le casque, montez le volume et restez au calme."
+    override val calRunning = "Des clics sont émis par le haut-parleur et réécoutés par le micro."
+    override val calStopLoops = "Arrêtez les boucles pour lancer la mesure."
+    override val calIdle = "Sans casque, volume assez fort, dans un endroit calme."
+    override fun nativeEngine(info: String) = "Moteur natif : $info"
+    override val clickVolume = "Volume du clic"
+    override val stretchTitle = "Étirer les fichiers importés"
+    override val stretchHelp = "Cale le fichier sur le tempo du projet, sans changer sa hauteur. " +
+        "Désactivé, il est complété par du silence ou coupé."
+    override val tip = "Conseil : jouez au casque. Sur haut-parleur, le micro réenregistre les boucles et le clic " +
+        "à chaque overdub. MONITOR renvoie le micro dans le casque (à éviter sur haut-parleur : larsen)."
+    override val clearAll = "Effacer toutes les pistes"
+
+    override val memoriesTitle = "Mémoires"
+    override val name = "Nom"
+    override val save = "Sauver"
+    override val noMemories = "Aucune mémoire enregistrée."
+    override val load = "Charger"
+    override val delete = "Suppr."
+    override fun memorySaved(name: String) = "Mémoire « $name » enregistrée"
+    override fun memoryLoaded(name: String) = "Mémoire « $name » chargée"
+    override val nothingToSave = "Rien à enregistrer"
+    override val memoryUnreadable = "Mémoire illisible"
+    override fun memoryWrongRate(hz: Int) = "Mémoire enregistrée à $hz Hz, incompatible avec cet appareil"
+    override val memoryCorrupt = "Mémoire corrompue"
+
+    override val exportTitle = "Exporter en WAV"
+    override val exportMix = "Le mix"
+    override val exportMixHelp =
+        "Un fichier stéréo, avec les volumes et les panoramiques, sur la durée de la piste la plus longue."
+    override val exportStems = "Chaque piste séparément"
+    override val exportStemsHelp = "Un fichier mono par piste, sur un cycle de la piste, sans volume ni panoramique, " +
+        "pour les remixer ailleurs. Les fichiers démarrent tous au même instant."
+    override val exportWhere = "Les fichiers vont dans Music/LoopStation."
+    override fun mixExported(path: String) = "Mix exporté : $path"
+    override val nothingToExport = "Rien à exporter"
+    override fun oneTrackExported(path: String) = "1 piste exportée : $path"
+    override fun tracksExported(count: Int, dir: String) = "$count pistes exportées dans $dir"
+    override val trackFileWord = "piste"
+
+    override fun trimTitle(track: Int) = "Piste $track — choisir le segment"
+    override val trimHelp =
+        "Faites glisser les curseurs de début et de fin : le segment est rejoué en boucle à chaque déplacement."
+    override fun trimTruncated(minutes: Int) = " Seules les $minutes premières minutes du fichier sont chargées."
+    override val start = "Début"
+    override val end = "Fin"
+    override fun duration(seconds: Float) = I18n.fmt("Durée %.2f s", seconds)
+    override fun tempoDetected(bpm: Float, beats: Float) =
+        I18n.fmt("Tempo détecté : %.1f BPM · segment de %.1f temps", bpm, beats)
+    override fun willMatch(bpm: Float) = I18n.fmt(" · sera calé sur %.1f BPM", bpm)
+    override val tempoUnknown = "Tempo non détecté"
+    override fun measuresAtTempo(measures: Float) = I18n.fmt(" · %.2f mesure(s) au tempo actuel", measures)
+    override val fullView = "VUE ENTIÈRE"
+    override val listen = "▶ ÉCOUTER"
+    override fun addToTrack(track: Int) = "Ajouter à la piste $track"
+    override fun importImpossible(track: Int) = "Import impossible : la piste $track n'est pas vide"
+    override fun segmentImported(track: Int) = "Segment importé dans la piste $track"
+    override fun faster(percent: Int) = ", accéléré de $percent %"
+    override fun slower(percent: Int) = ", ralenti de $percent %"
+    override val noAudioTrack = "aucune piste audio dans ce fichier"
+    override val unsupportedPcm = "format PCM non pris en charge"
+    override val emptyAudio = "fichier audio vide ou illisible"
+
+    override val outOfMemory = "Mémoire insuffisante"
+    override fun error(detail: String) = "Erreur : $detail"
+    override val decimalSeparator = ","
+}
+
+private object En : Strings {
+    override val micNeeded = "Microphone access is required to record loops."
+    override val allowMic = "Allow microphone"
+    override val memories = "MEMORIES"
+    override val exportWav = "EXPORT WAV"
+    override val settings = "SETTINGS"
+    override val bpmLocked = "BPM · LOCKED"
+    override val click = "CLICK"
+    override val countIn = "COUNT-IN"
+    override val syncFree = "SYNC: FREE"
+    override val syncMeasure = "SYNC: BAR"
+    override val syncLoop = "SYNC: LOOP"
+    override val stateEmpty = "EMPTY"
+    override val stateReady = "READY…"
+    override val filter = "FILTER"
+    override fun holdStopToClear(track: Int) = "Hold STOP to clear track $track"
+
+    override fun audioError(raw: String) = "Audio: " + stage(raw, "output", "microphone", "start")
+    override fun audioInfo(api: String, rate: String, burst: String, exclusive: Boolean, xruns: Int) =
+        "$api · $rate Hz · burst of $burst frames · ${if (exclusive) "exclusive" else "shared"} · $xruns dropout(s)"
+
+    override val close = "Close"
+    override val cancel = "Cancel"
+    override val settingsTitle = "Settings"
+    override val language = "Language"
+    override fun latencyComp(ms: Int) = "Latency compensation: $ms ms"
+    override val latencyHelp = "Shifts recordings so they land in place on the loop. " +
+        "Measure it once per device (and again with Bluetooth headphones)."
+    override val measuring = "Measuring…"
+    override val measureAuto = "Measure automatically"
+    override fun calOk(ms: Int) = "Measured latency: $ms ms."
+    override val calFailed = "Measurement failed: unplug headphones, turn the volume up and keep quiet."
+    override val calRunning = "Clicks are played through the speaker and picked up by the microphone."
+    override val calStopLoops = "Stop the loops to start the measurement."
+    override val calIdle = "No headphones, volume fairly high, in a quiet place."
+    override fun nativeEngine(info: String) = "Native engine: $info"
+    override val clickVolume = "Click volume"
+    override val stretchTitle = "Stretch imported files"
+    override val stretchHelp = "Fits the file to the project tempo without changing its pitch. " +
+        "When off, it is padded with silence or cut."
+    override val tip = "Tip: play with headphones. Through the speaker, the microphone re-records the loops and the " +
+        "click on every overdub. MONITOR sends the microphone to the headphones (avoid on speaker: feedback)."
+    override val clearAll = "Clear all tracks"
+
+    override val memoriesTitle = "Memories"
+    override val name = "Name"
+    override val save = "Save"
+    override val noMemories = "No saved memory."
+    override val load = "Load"
+    override val delete = "Delete"
+    override fun memorySaved(name: String) = "Memory “$name” saved"
+    override fun memoryLoaded(name: String) = "Memory “$name” loaded"
+    override val nothingToSave = "Nothing to save"
+    override val memoryUnreadable = "Unreadable memory"
+    override fun memoryWrongRate(hz: Int) = "Memory recorded at $hz Hz, incompatible with this device"
+    override val memoryCorrupt = "Corrupt memory"
+
+    override val exportTitle = "Export to WAV"
+    override val exportMix = "The mix"
+    override val exportMixHelp = "One stereo file, with volumes and panning, as long as the longest track."
+    override val exportStems = "Each track separately"
+    override val exportStemsHelp = "One mono file per track, one cycle of the track, without volume or panning, " +
+        "to remix elsewhere. All files start at the same instant."
+    override val exportWhere = "Files go to Music/LoopStation."
+    override fun mixExported(path: String) = "Mix exported: $path"
+    override val nothingToExport = "Nothing to export"
+    override fun oneTrackExported(path: String) = "1 track exported: $path"
+    override fun tracksExported(count: Int, dir: String) = "$count tracks exported to $dir"
+    override val trackFileWord = "track"
+
+    override fun trimTitle(track: Int) = "Track $track — choose the segment"
+    override val trimHelp = "Drag the start and end cursors: the segment is replayed in a loop after each move."
+    override fun trimTruncated(minutes: Int) = " Only the first $minutes minutes of the file are loaded."
+    override val start = "Start"
+    override val end = "End"
+    override fun duration(seconds: Float) = I18n.fmt("Length %.2f s", seconds)
+    override fun tempoDetected(bpm: Float, beats: Float) =
+        I18n.fmt("Detected tempo: %.1f BPM · %.1f-beat segment", bpm, beats)
+    override fun willMatch(bpm: Float) = I18n.fmt(" · will be fitted to %.1f BPM", bpm)
+    override val tempoUnknown = "Tempo not detected"
+    override fun measuresAtTempo(measures: Float) = I18n.fmt(" · %.2f bar(s) at the current tempo", measures)
+    override val fullView = "FULL VIEW"
+    override val listen = "▶ LISTEN"
+    override fun addToTrack(track: Int) = "Add to track $track"
+    override fun importImpossible(track: Int) = "Import failed: track $track is not empty"
+    override fun segmentImported(track: Int) = "Segment imported into track $track"
+    override fun faster(percent: Int) = ", sped up by $percent%"
+    override fun slower(percent: Int) = ", slowed down by $percent%"
+    override val noAudioTrack = "no audio track in this file"
+    override val unsupportedPcm = "unsupported PCM format"
+    override val emptyAudio = "empty or unreadable audio file"
+
+    override val outOfMemory = "Not enough memory"
+    override fun error(detail: String) = "Error: $detail"
+    override val decimalSeparator = "."
+}

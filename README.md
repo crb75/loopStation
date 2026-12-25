@@ -17,8 +17,9 @@ Interface en Kotlin et Jetpack Compose ; moteur audio temps réel en C++, avec [
   - le **tempo du fichier est détecté** automatiquement et affiché, avec le nombre de temps du segment ;
   - le segment est **étiré** sans changer de hauteur pour passer au tempo du projet (désactivable dans les réglages).
 - **Mémoires** : sauvegarde et rechargement de sessions complètes.
-- **Sortie stéréo** ; **export WAV** stéréo du mix dans `Music/LoopStation`.
+- **Sortie stéréo** ; **export WAV** dans `Music/LoopStation` : le mix en stéréo, ou chaque piste dans son propre fichier mono (sans volume ni panoramique, toutes calées sur le même instant de départ).
 - **Compensation de latence**, réglable à la main ou mesurée automatiquement.
+- **Interface en français ou en anglais**, basculable à tout moment dans les réglages, sans redémarrage.
 
 ## Prise en main
 
@@ -39,6 +40,10 @@ Dans les deux cas, le tempo est ensuite verrouillé jusqu'à ce que toutes les p
 - Jouer **au casque** : sur haut-parleur, le micro réenregistre les boucles et le clic à chaque overdub.
 - Refaire la mesure de latence en changeant de sortie audio (casque Bluetooth notamment).
 - N'activer MONITOR qu'au casque, sinon larsen.
+
+## Installation
+
+Un APK prêt à installer est fourni dans le dépôt : [`dist/loopstation-debug.apk`](dist/loopstation-debug.apk). C'est une version de débogage, signée avec une clé de développement : Android demandera d'autoriser l'installation d'applications de source inconnue. Elle correspond au code du commit qui l'a ajoutée ou mise à jour.
 
 ## Compilation
 
@@ -77,6 +82,7 @@ Android 8.0 (API 26) minimum.
 | `kotlin/…/audio/AudioIo.kt` | Ouverture, fermeture et reprise des flux audio. |
 | `kotlin/…/data/Storage.kt` | Mémoires de session et export WAV. |
 | `kotlin/…/data/AudioImport.kt` | Décodage d'un fichier audio importé (mono, fréquence du moteur). |
+| `kotlin/…/Strings.kt` | Textes de l'interface en français et en anglais, et langue courante. |
 | `kotlin/…/LoopViewModel.kt` | Réglages persistants, tap tempo, tâches de fond. |
 | `kotlin/…/ui/` | Interface Compose : écran principal, composants, dialogues, découpe des fichiers importés. |
 

@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import com.loopstation.S
 import com.loopstation.audio.LoopEngine
 import com.loopstation.audio.TrackData
 import org.json.JSONArray
@@ -59,9 +60,9 @@ class Storage(private val context: Context) {
     /** Renvoie null si OK, sinon un message d'erreur. */
     fun load(name: String, engine: LoopEngine): String? {
         val dir = File(root, name)
-        val meta = try { JSONObject(File(dir, "meta.json").readText()) } catch (e: Exception) { return "Mémoire illisible" }
+        val meta = try { JSONObject(File(dir, "meta.json").readText()) } catch (e: Exception) { return S.memoryUnreadable }
         if (meta.optInt("sampleRate") != engine.sampleRate) {
-            return "Mémoire enregistrée à ${meta.optInt("sampleRate")} Hz, incompatible avec cet appareil"
+            return S.memoryWrongRate(meta.optInt("sampleRate"))
         }
         val arr = meta.getJSONArray("tracks")
         val data = ArrayList<TrackData?>()
@@ -81,9 +82,9 @@ class Storage(private val context: Context) {
                 )
             }
         } catch (e: Exception) {
-            return "Mémoire corrompue"
+            return S.memoryCorrupt
         } catch (e: OutOfMemoryError) {
-            return "Mémoire insuffisante"
+            return S.outOfMemory
         }
         engine.load(data, meta.getInt("measureLen"), meta.getInt("loopLen"), meta.getDouble("bpm").toFloat(), meta.getInt("beats"))
         return null
@@ -94,7 +95,24 @@ class Storage(private val context: Context) {
     /** Exporte le mix en WAV 16 bits stéréo. Renvoie l'emplacement lisible, ou null s'il n'y a rien à exporter. */
     fun exportWav(engine: LoopEngine): String? {
         val mix = engine.renderMix() ?: return null
-        val name = "loop_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".wav"
+        return saveWav("loop_${timestamp()}.wav", mix, engine.sampleRate, channels = 2)
+    }
+
+    /**
+     * Exporte chaque piste non vide dans son propre WAV 16 bits mono (voir [LoopEngine.renderStems]).
+     * Renvoie les emplacements des fichiers écrits, vide s'il n'y a rien à exporter.
+     */
+    fun exportStems(engine: LoopEngine): List<String> {
+        val stamp = timestamp()
+        return engine.renderStems().mapNotNull { (track, pcm) ->
+            saveWav("loop_${stamp}_${S.trackFileWord}${track + 1}.wav", pcm, engine.sampleRate, channels = 1)
+        }
+    }
+
+    private fun timestamp() = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+
+    /** Écrit un WAV dans Music/LoopStation (ou le dossier privé de l'appli avant Android 10). */
+    private fun saveWav(name: String, pcm: FloatArray, sr: Int, channels: Int): String? {
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
                 put(MediaStore.Audio.Media.DISPLAY_NAME, name)
@@ -103,18 +121,17 @@ class Storage(private val context: Context) {
             }
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) ?: return null
-            resolver.openOutputStream(uri)?.use { writeWav(it, mix, engine.sampleRate) } ?: return null
+            resolver.openOutputStream(uri)?.use { writeWav(it, pcm, sr, channels) } ?: return null
             return "Music/LoopStation/$name"
         }
         val dir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: return null
         val file = File(dir, name)
-        file.outputStream().use { writeWav(it, mix, engine.sampleRate) }
+        file.outputStream().use { writeWav(it, pcm, sr, channels) }
         return file.absolutePath
     }
 
-    /** [pcm] : échantillons stéréo entrelacés. */
-    private fun writeWav(out: OutputStream, pcm: FloatArray, sr: Int) {
-        val channels = 2
+    /** [pcm] : échantillons entrelacés s'il y a plusieurs canaux. */
+    private fun writeWav(out: OutputStream, pcm: FloatArray, sr: Int, channels: Int) {
         val dataLen = pcm.size * 2
         val b = ByteBuffer.allocate(44 + dataLen).order(ByteOrder.LITTLE_ENDIAN)
         b.put("RIFF".toByteArray()).putInt(36 + dataLen).put("WAVE".toByteArray())

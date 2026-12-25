@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.loopstation.LoopViewModel
+import com.loopstation.S
 import com.loopstation.audio.LoopEngine
 import kotlin.math.abs
 import kotlin.math.max
@@ -71,7 +72,7 @@ private fun peaks(samples: FloatArray, from: Int, to: Int, columns: Int): FloatA
 
 private fun formatTime(frames: Int, sr: Int): String {
     val cs = (frames.toLong() * 100 / sr).toInt()
-    return "%d:%02d,%02d".format(cs / 6000, cs / 100 % 60, cs % 100)
+    return "%d:%02d%s%02d".format(cs / 6000, cs / 100 % 60, S.decimalSeparator, cs % 100)
 }
 
 /**
@@ -118,10 +119,9 @@ fun TrimDialog(vm: LoopViewModel, pending: LoopViewModel.PendingImport, tick: St
             Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(16.dp)).background(Panel).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Piste ${pending.track + 1} — choisir le segment", color = TextHi, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(S.trimTitle(pending.track + 1), color = TextHi, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Faites glisser les curseurs de début et de fin : le segment est rejoué en boucle à chaque déplacement." +
-                    if (pending.truncated) " Seules les ${LoopViewModel.IMPORT_MAX_SECONDS / 60} premières minutes du fichier sont chargées." else "",
+                S.trimHelp + if (pending.truncated) S.trimTruncated(LoopViewModel.IMPORT_MAX_SECONDS / 60) else "",
                 color = TextDim, fontSize = 12.sp,
             )
 
@@ -181,23 +181,22 @@ fun TrimDialog(vm: LoopViewModel, pending: LoopViewModel.PendingImport, tick: St
             tick.value
             val len = end - start
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Début ${formatTime(start, sr)}", color = Green, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                Text("${S.start} ${formatTime(start, sr)}", color = Green, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                 Spacer(Modifier.weight(1f))
-                Text("Fin ${formatTime(end, sr)}", color = Red, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                Text("${S.end} ${formatTime(end, sr)}", color = Red, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
             }
-            Text("Durée %.2f s".format(len.toFloat() / sr), color = TextHi, fontSize = 13.sp)
+            Text(S.duration(len.toFloat() / sr), color = TextHi, fontSize = 13.sp)
             if (pending.bpm > 0f) {
                 // nombre de temps du segment au tempo du fichier : un nombre rond donne une boucle qui tombe juste
                 val beatCount = len.toFloat() / sr * pending.bpm / 60f
                 Text(
-                    "Tempo détecté : %.1f BPM · segment de %.1f temps".format(pending.bpm, beatCount) +
-                        if (engine.locked) " · sera calé sur %.1f BPM".format(engine.bpm) else "",
+                    S.tempoDetected(pending.bpm, beatCount) + if (engine.locked) S.willMatch(engine.bpm) else "",
                     color = Cyan, fontSize = 12.sp,
                 )
             } else {
                 val measures = if (engine.locked && engine.measureLen > 0) len.toFloat() / engine.measureLen else 0f
                 Text(
-                    "Tempo non détecté" + if (measures > 0f) " · %.2f mesure(s) au tempo actuel".format(measures) else "",
+                    S.tempoUnknown + if (measures > 0f) S.measuresAtTempo(measures) else "",
                     color = TextDim, fontSize = 12.sp,
                 )
             }
@@ -205,11 +204,11 @@ fun TrimDialog(vm: LoopViewModel, pending: LoopViewModel.PendingImport, tick: St
             // réglage fin, par pas de 10 ms
             val nudge = sr / 100
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Début", color = Green, fontSize = 12.sp, modifier = Modifier.width(44.dp))
+                Text(S.start, color = Green, fontSize = 12.sp, modifier = Modifier.width(44.dp))
                 Chip("◀", false) { moveStart(start - nudge); replay() }
                 Chip("▶", false) { moveStart(start + nudge); replay() }
                 Spacer(Modifier.weight(1f))
-                Text("Fin", color = Red, fontSize = 12.sp)
+                Text(S.end, color = Red, fontSize = 12.sp)
                 Chip("◀", false) { moveEnd(end - nudge); replay() }
                 Chip("▶", false) { moveEnd(end + nudge); replay() }
             }
@@ -219,19 +218,19 @@ fun TrimDialog(vm: LoopViewModel, pending: LoopViewModel.PendingImport, tick: St
                     viewFrom = max(0, start - margin)
                     viewTo = min(total, end + margin)
                 }
-                Chip("VUE ENTIÈRE", false, Modifier.weight(1f), enabled = viewFrom != 0 || viewTo != total) {
+                Chip(S.fullView, false, Modifier.weight(1f), enabled = viewFrom != 0 || viewTo != total) {
                     viewFrom = 0
                     viewTo = total
                 }
-                Chip(if (playing) "■ STOP" else "▶ ÉCOUTER", playing, Modifier.weight(1f), color = Green) {
+                Chip(if (playing) "■ STOP" else S.listen, playing, Modifier.weight(1f), color = Green) {
                     if (playing) { playing = false; vm.stopPreview() } else replay()
                 }
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { vm.cancelImport() }) { Text("Annuler") }
+                TextButton(onClick = { vm.cancelImport() }) { Text(S.cancel) }
                 Spacer(Modifier.weight(1f))
-                Button(onClick = { vm.confirmImport(start, end) }) { Text("Ajouter à la piste ${pending.track + 1}") }
+                Button(onClick = { vm.confirmImport(start, end) }) { Text(S.addToTrack(pending.track + 1)) }
             }
         }
     }

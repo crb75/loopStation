@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 class LoopViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -41,9 +42,23 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean("stretchImport", on).apply()
     }
 
+    /** Langue de l'interface ; par défaut celle du téléphone si c'est le français, sinon l'anglais. */
+    var language by mutableStateOf(
+        prefs.getString("lang", null)?.let { saved -> Lang.entries.firstOrNull { it.name == saved } }
+            ?: if (Locale.getDefault().language == "fr") Lang.FR else Lang.EN
+    )
+        private set
+
+    fun updateLanguage(lang: Lang) {
+        language = lang
+        I18n.lang = lang
+        prefs.edit().putString("lang", lang.name).apply()
+    }
+
     private val taps = ArrayList<Long>()
 
     init {
+        I18n.lang = language
         engine.latencyFrames = prefs.getInt("latencyMs", 100) * engine.sampleRate / 1000
         engine.clickOn = prefs.getBoolean("click", false)
         engine.countIn = prefs.getBoolean("countIn", false)
@@ -81,7 +96,7 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun pressMain(i: Int) {
-        if (!engine.pressMain(i)) message = "Mémoire insuffisante"
+        if (!engine.pressMain(i)) message = S.outOfMemory
     }
 
     fun setBpm(bpm: Float) {
@@ -111,7 +126,13 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
         busy = true
         viewModelScope.launch {
             val msg = withContext(Dispatchers.IO) {
-                try { work() } catch (e: Exception) { "Erreur : ${e.message ?: e.javaClass.simpleName}" } catch (e: OutOfMemoryError) { "Mémoire insuffisante" }
+                try {
+                    work()
+                } catch (e: Exception) {
+                    S.error(e.message ?: e.javaClass.simpleName)
+                } catch (e: OutOfMemoryError) {
+                    S.outOfMemory
+                }
             }
             busy = false
             if (msg != null) message = msg
@@ -120,15 +141,25 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun saveSession(name: String) = background {
-        if (storage.save(name, engine)) "Mémoire « ${name.trim()} » enregistrée" else "Rien à enregistrer"
+        if (storage.save(name, engine)) S.memorySaved(name.trim()) else S.nothingToSave
     }
 
-    fun loadSession(name: String) = background { storage.load(name, engine) ?: "Mémoire « $name » chargée" }
+    fun loadSession(name: String) = background { storage.load(name, engine) ?: S.memoryLoaded(name) }
 
     fun deleteSession(name: String) = background { storage.delete(name); null }
 
     fun exportWav() = background {
-        storage.exportWav(engine)?.let { "Mix exporté : $it" } ?: "Rien à exporter"
+        storage.exportWav(engine)?.let { S.mixExported(it) } ?: S.nothingToExport
+    }
+
+    /** Exporte chaque piste non vide dans son propre fichier WAV. */
+    fun exportStems() = background {
+        val files = storage.exportStems(engine)
+        when (files.size) {
+            0 -> S.nothingToExport
+            1 -> S.oneTrackExported(files[0])
+            else -> S.tracksExported(files.size, files[0].substringBeforeLast('/'))
+        }
     }
 
     /** Fichier décodé en attente de découpe : l'utilisateur choisit le segment à garder. */
@@ -169,13 +200,13 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
         val track = p.track
         background {
             val ratio = engine.importTrack(track, p.samples.copyOfRange(start, end), stretchImport, p.bpm)
-            if (ratio == 0f) return@background "Import impossible : la piste ${track + 1} n'est pas vide"
+            if (ratio == 0f) return@background S.importImpossible(track + 1)
             // rapport de durée → variation de vitesse, plus parlante pour un musicien
             val speed = (1f / ratio - 1f) * 100f
             buildString {
-                append("Segment importé dans la piste ${track + 1}")
-                if (speed >= 0.5f) append(", accéléré de ${Math.round(speed)} %")
-                if (speed <= -0.5f) append(", ralenti de ${Math.round(-speed)} %")
+                append(S.segmentImported(track + 1))
+                if (speed >= 0.5f) append(S.faster(Math.round(speed)))
+                if (speed <= -0.5f) append(S.slower(Math.round(-speed)))
             }
         }
     }

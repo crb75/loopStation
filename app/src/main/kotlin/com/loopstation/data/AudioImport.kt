@@ -6,6 +6,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import com.loopstation.S
 import java.nio.ByteOrder
 
 /** Fichier décodé : mono, à la fréquence demandée ; `truncated` si le fichier dépassait la durée maximale. */
@@ -25,7 +26,7 @@ object AudioImport {
             extractor.setDataSource(context, uri, null)
             val trackIndex = (0 until extractor.trackCount).firstOrNull {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: throw IllegalArgumentException("aucune piste audio dans ce fichier")
+            } ?: throw IllegalArgumentException(S.noAudioTrack)
             val format = extractor.getTrackFormat(trackIndex)
             extractor.selectTrack(trackIndex)
             codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
@@ -77,7 +78,7 @@ object AudioImport {
                             AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_32BIT -> 4
                             AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
                             AudioFormat.ENCODING_PCM_8BIT -> 1
-                            else -> throw IllegalArgumentException("format PCM non pris en charge")
+                            else -> throw IllegalArgumentException(S.unsupportedPcm)
                         }
                         val frames = info.size / (bytesPerSample * channels)
                         for (f in 0 until frames) {
@@ -107,7 +108,7 @@ object AudioImport {
                     break // le décodeur ne rend plus rien : on garde ce qui a été lu
                 }
             }
-            if (count == 0) throw IllegalArgumentException("fichier audio vide ou illisible")
+            if (count == 0) throw IllegalArgumentException(S.emptyAudio)
             return ImportedAudio(resample(mono, count, srcRate, targetRate), truncated)
         } finally {
             try { codec?.stop() } catch (_: Exception) {}

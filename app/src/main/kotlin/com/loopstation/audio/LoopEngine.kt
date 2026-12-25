@@ -252,6 +252,30 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
         return out
     }
 
+    /**
+     * Un cycle de chaque piste non vide, en mono, pour un export en fichiers séparés : (index de piste, son).
+     * Chaque piste est telle qu'on l'entend seule (overdubs et lecture inversée compris) mais sans son
+     * volume ni son panoramique, pour être remixée ailleurs. Toutes commencent au même instant du
+     * transport : mises en boucle côte à côte, elles restent en phase.
+     */
+    fun renderStems(): List<Pair<Int, FloatArray>> =
+        snapshotTracks().mapIndexedNotNull { index, d ->
+            if (d == null) return@mapIndexedNotNull null
+            var idx = Math.floorMod(-d.originT, d.len.toLong()).toInt()
+            var pk = 0f
+            val out = FloatArray(d.len) {
+                val s = d.buf[if (d.reverse) d.len - 1 - idx else idx]
+                if (++idx >= d.len) idx = 0
+                pk = max(pk, abs(s))
+                s
+            }
+            if (pk > 0.98f) { // des overdubs empilés peuvent dépasser la pleine échelle
+                val k = 0.98f / pk
+                for (i in out.indices) out[i] *= k
+            }
+            index to out
+        }
+
     companion object {
         /** Durée maximale d'une boucle, en secondes (kMaxSeconds côté C++). */
         const val MAX_SECONDS = 120

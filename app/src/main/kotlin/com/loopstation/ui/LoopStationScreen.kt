@@ -44,7 +44,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.loopstation.I18n
 import com.loopstation.LoopViewModel
+import com.loopstation.S
 import com.loopstation.audio.LoopEngine
 import com.loopstation.audio.Quantize
 import com.loopstation.audio.Track
@@ -71,11 +73,11 @@ fun LoopStationApp(vm: LoopViewModel, micGranted: Boolean, onAskMic: () -> Unit)
                     Text("LOOP STATION", color = TextHi, fontSize = 24.sp, fontWeight = FontWeight.Black)
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        "L'accès au micro est nécessaire pour enregistrer des boucles.",
+                        S.micNeeded,
                         color = TextDim, textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(24.dp))
-                    Button(onClick = onAskMic) { Text("Autoriser le micro") }
+                    Button(onClick = onAskMic) { Text(S.allowMic) }
                 }
             } else {
                 MainScreen(vm)
@@ -106,6 +108,7 @@ private fun MainScreen(vm: LoopViewModel) {
 
     var showSettings by remember { mutableStateOf(false) }
     var showMemories by remember { mutableStateOf(false) }
+    var showExport by remember { mutableStateOf(false) }
     // piste visée par l'import en cours ; conservée pendant que le sélecteur de fichier est affiché
     var importTarget by rememberSaveable { mutableIntStateOf(-1) }
     val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -113,7 +116,12 @@ private fun MainScreen(vm: LoopViewModel) {
     }
 
     Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TopBar(vm, tick, onMemories = { vm.refreshSessions(); showMemories = true }, onSettings = { showSettings = true })
+        TopBar(
+            vm, tick,
+            onMemories = { vm.refreshSessions(); showMemories = true },
+            onExport = { showExport = true },
+            onSettings = { showSettings = true },
+        )
         TransportPanel(vm, tick)
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (tr in engine.tracks) {
@@ -129,18 +137,21 @@ private fun MainScreen(vm: LoopViewModel) {
 
     if (showSettings) SettingsDialog(vm, tick) { showSettings = false }
     if (showMemories) MemoriesDialog(vm) { showMemories = false }
+    if (showExport) ExportDialog(vm) { showExport = false }
     vm.pendingImport?.let { TrimDialog(vm, it, tick) }
 }
 
 @Composable
-private fun TopBar(vm: LoopViewModel, tick: State<Long>, onMemories: () -> Unit, onSettings: () -> Unit) {
+private fun TopBar(
+    vm: LoopViewModel, tick: State<Long>, onMemories: () -> Unit, onExport: () -> Unit, onSettings: () -> Unit,
+) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Column(Modifier.weight(1f)) {
             Text("LOOP STATION", color = TextHi, fontSize = 16.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
             tick.value
             val err = vm.io.error
             if (err != null) {
-                Text("Audio : $err", color = Red, fontSize = 10.sp, maxLines = 1)
+                Text(S.audioError(err), color = Red, fontSize = 10.sp, maxLines = 1)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("IN ", color = TextDim, fontSize = 9.sp)
@@ -148,9 +159,9 @@ private fun TopBar(vm: LoopViewModel, tick: State<Long>, onMemories: () -> Unit,
                 }
             }
         }
-        Chip("MÉMOIRES", false, onClick = onMemories)
-        Chip(if (vm.busy) "…" else "EXPORT WAV", false, enabled = !vm.busy) { vm.exportWav() }
-        Chip("RÉGLAGES", false, onClick = onSettings)
+        Chip(S.memories, false, onClick = onMemories)
+        Chip(if (vm.busy) "…" else S.exportWav, false, enabled = !vm.busy, onClick = onExport)
+        Chip(S.settings, false, onClick = onSettings)
     }
 }
 
@@ -167,11 +178,11 @@ private fun TransportPanel(vm: LoopViewModel, tick: State<Long>) {
             Chip("−", false, enabled = !locked, onLongClick = { vm.setBpm(engine.bpm - 10) }) { vm.setBpm(engine.bpm.roundToInt() - 1f) }
             Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    String.format("%.1f", engine.bpm),
+                    I18n.fmt("%.1f", engine.bpm),
                     color = if (locked) Amber else TextHi, fontSize = 24.sp,
                     fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
                 )
-                Text(if (locked) "BPM · FIXÉ" else "BPM", color = TextDim, fontSize = 9.sp)
+                Text(if (locked) S.bpmLocked else "BPM", color = TextDim, fontSize = 9.sp)
             }
             Chip("+", false, enabled = !locked, onLongClick = { vm.setBpm(engine.bpm + 10) }) { vm.setBpm(engine.bpm.roundToInt() + 1f) }
             Chip("TAP", false, enabled = !locked, immediate = true) { vm.tapTempo() }
@@ -183,11 +194,11 @@ private fun TransportPanel(vm: LoopViewModel, tick: State<Long>) {
             BeatLeds(engine)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Chip("CLIC", engine.clickOn, Modifier.weight(1f)) { engine.clickOn = !engine.clickOn; vm.savePrefs() }
-            Chip("DÉCOMPTE", engine.countIn, Modifier.weight(1.3f)) { engine.countIn = !engine.countIn; vm.savePrefs() }
+            Chip(S.click, engine.clickOn, Modifier.weight(1f)) { engine.clickOn = !engine.clickOn; vm.savePrefs() }
+            Chip(S.countIn, engine.countIn, Modifier.weight(1.3f)) { engine.countIn = !engine.countIn; vm.savePrefs() }
             val q = engine.quantize
             Chip(
-                when (q) { Quantize.OFF -> "SYNC : LIBRE"; Quantize.MEASURE -> "SYNC : MESURE"; Quantize.LOOP -> "SYNC : BOUCLE" },
+                when (q) { Quantize.OFF -> S.syncFree; Quantize.MEASURE -> S.syncMeasure; Quantize.LOOP -> S.syncLoop },
                 q != Quantize.OFF, Modifier.weight(1.7f),
             ) {
                 engine.quantize = Quantize.entries[(q.ordinal + 1) % 3]
@@ -215,9 +226,18 @@ private fun BeatLeds(engine: LoopEngine) {
     }
 }
 
-private enum class Disp(val label: String, val color: Color) {
-    EMPTY("VIDE", Red), COUNT_IN("PRÊT…", Amber), RECORDING("REC", Red),
-    PLAYING("PLAY", Green), OVERDUB("DUB", Amber), STOPPED("STOP", Green)
+private enum class Disp(val color: Color) {
+    EMPTY(Red), COUNT_IN(Amber), RECORDING(Red), PLAYING(Green), OVERDUB(Amber), STOPPED(Green);
+
+    val label: String
+        get() = when (this) {
+            EMPTY -> S.stateEmpty
+            COUNT_IN -> S.stateReady
+            RECORDING -> "REC"
+            PLAYING -> "PLAY"
+            OVERDUB -> "DUB"
+            STOPPED -> "STOP"
+        }
 }
 
 @Composable
@@ -244,8 +264,8 @@ private fun TrackStrip(vm: LoopViewModel, tr: Track, tick: State<Long>, modifier
     }
     val time = when {
         disp == Disp.COUNT_IN -> ""
-        openRec -> String.format("%.1f s", (tau - tr.originT) / sr)
-        len > 0 -> String.format("%.1f s", len / sr)
+        openRec -> I18n.fmt("%.1f s", (tau - tr.originT) / sr)
+        len > 0 -> I18n.fmt("%.1f s", len / sr)
         else -> "—"
     }
     val lit = st == TrackState.RECORDING || st == TrackState.PLAYING || st == TrackState.OVERDUBBING
@@ -292,7 +312,7 @@ private fun TrackStrip(vm: LoopViewModel, tr: Track, tick: State<Long>, modifier
             "■ STOP", false, Modifier.fillMaxWidth(), color = Red, immediate = true,
             onLongClick = { if (tr.state != TrackState.EMPTY) engine.clear(tr.index) },
         ) {
-            if (st == TrackState.STOPPED) vm.message = "Maintenir STOP pour vider la piste ${tr.index + 1}"
+            if (st == TrackState.STOPPED) vm.message = S.holdStopToClear(tr.index + 1)
             engine.pressStop(tr.index)
         }
     }
@@ -308,7 +328,7 @@ private fun FxPanel(engine: LoopEngine, tick: State<Long>) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text("FX", color = TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        Chip("FILTRE", fx.filterOn) { fx.filterOn = !fx.filterOn; sel = 0 }
+        Chip(S.filter, fx.filterOn) { fx.filterOn = !fx.filterOn; sel = 0 }
         Chip("DELAY", fx.delayOn) { fx.delayOn = !fx.delayOn; sel = 1 }
         Chip("LO-FI", fx.lofiOn) { fx.lofiOn = !fx.lofiOn; sel = 2 }
         Slider(

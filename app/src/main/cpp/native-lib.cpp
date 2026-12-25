@@ -20,7 +20,7 @@ class DuplexIo : public oboe::FullDuplexStream, public oboe::AudioStreamErrorCal
 public:
     explicit DuplexIo(LoopEngine &engine) : engine_(engine), scratch_(kScratch, 0.f) {}
 
-    /** Renvoie une chaîne vide si tout va bien, sinon l'erreur. */
+    /** Renvoie une chaîne vide si tout va bien, sinon « étape:erreur » (étape = output, input ou start). */
     std::string open(int inputPreset) {
         std::lock_guard<std::mutex> lock(mutex_);
         closeLocked();
@@ -40,7 +40,7 @@ public:
                 ->setDataCallback(this)
                 ->setErrorCallback(this);
         oboe::Result r = ob.openStream(out_);
-        if (r != oboe::Result::OK) return std::string("sortie : ") + oboe::convertToText(r);
+        if (r != oboe::Result::OK) return std::string("output:") + oboe::convertToText(r);
         // deux rafales de marge : latence minimale sans craquements sur la plupart des appareils
         out_->setBufferSizeInFrames(out_->getFramesPerBurst() * 2);
 
@@ -57,7 +57,7 @@ public:
         r = ib.openStream(in_);
         if (r != oboe::Result::OK) {
             closeLocked();
-            return std::string("micro : ") + oboe::convertToText(r);
+            return std::string("input:") + oboe::convertToText(r);
         }
 
         setSharedInputStream(in_);
@@ -65,12 +65,13 @@ public:
         r = oboe::FullDuplexStream::start();
         if (r != oboe::Result::OK) {
             closeLocked();
-            return std::string("démarrage : ") + oboe::convertToText(r);
+            return std::string("start:") + oboe::convertToText(r);
         }
-        info_ = std::string(oboe::convertToText(out_->getAudioApi())) + " · " +
-                std::to_string(out_->getSampleRate()) + " Hz · rafale " +
-                std::to_string(out_->getFramesPerBurst()) + " frames · " +
-                (out_->getSharingMode() == oboe::SharingMode::Exclusive ? "exclusif" : "partagé");
+        // champs séparés par « | » : API, fréquence, taille de rafale, mode exclusif ; mis en forme côté Kotlin
+        info_ = std::string(oboe::convertToText(out_->getAudioApi())) + "|" +
+                std::to_string(out_->getSampleRate()) + "|" +
+                std::to_string(out_->getFramesPerBurst()) + "|" +
+                (out_->getSharingMode() == oboe::SharingMode::Exclusive ? "1" : "0");
         return "";
     }
 
@@ -83,7 +84,7 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         if (!out_) return "";
         auto x = out_->getXRunCount();
-        return info_ + (x ? " · " + std::to_string(x.value()) + " décrochage(s)" : "");
+        return info_ + "|" + std::to_string(x ? x.value() : 0);
     }
 
     oboe::DataCallbackResult onBothStreamsReady(const void *inputData, int numInputFrames,
