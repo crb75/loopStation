@@ -43,7 +43,12 @@ Dans les deux cas, le tempo est ensuite verrouillé jusqu'à ce que toutes les p
 
 ## Installation
 
-Un APK prêt à installer est fourni dans le dépôt : [`dist/loopstation-debug.apk`](dist/loopstation-debug.apk). C'est une version de débogage, signée avec une clé de développement : Android demandera d'autoriser l'installation d'applications de source inconnue. Elle correspond au code du commit qui l'a ajoutée ou mise à jour.
+Deux APK prêts à installer sont fournis dans le dépôt :
+
+- [`dist/loopstation-release.apk`](dist/loopstation-release.apk) — version optimisée (environ 6 Mo), à préférer pour l'usage ;
+- [`dist/loopstation-debug.apk`](dist/loopstation-debug.apk) — version de débogage (environ 18 Mo), non optimisée.
+
+Les deux sont signées avec une clé de développement : Android demandera d'autoriser l'installation d'applications de source inconnue, et elles ne sont pas publiables sur le Play Store. Elles correspondent au code du commit qui les a ajoutées ou mises à jour.
 
 ## Compilation
 
@@ -53,6 +58,12 @@ Compiler l'APK debug :
 
 ```bash
 ./gradlew assembleDebug
+```
+
+Compiler l'APK release (code réduit par R8, signé avec la clé de débogage ; pour publier, remplacer la signature dans `app/build.gradle.kts`) :
+
+```bash
+./gradlew assembleRelease
 ```
 
 Installer sur un téléphone branché en USB, débogage activé :

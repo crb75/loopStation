@@ -28,7 +28,13 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Code réduit et optimisé par R8, ressources inutilisées retirées.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Signée avec la clé de débogage : installable directement, mais pas publiable sur le Play Store.
+            // Pour publier, remplacer par une configuration de signature pointant sur une clé de publication.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {
