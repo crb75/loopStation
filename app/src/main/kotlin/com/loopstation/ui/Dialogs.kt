@@ -177,6 +177,7 @@ fun ExportDialog(vm: LoopViewModel, onClose: () -> Unit) {
 fun TrackEditDialog(vm: LoopViewModel, track: Track, tick: State<Long>, onClose: () -> Unit) {
     var pitch by remember(track.index) { mutableIntStateOf(track.pitch) }
     var tempo by remember(track.index) { mutableIntStateOf(track.tempo) }
+    val engine = vm.engine
     tick.value
     // hauteur et tempo ne se changent que sur une boucle au repos ou en lecture
     val state = track.state
@@ -203,6 +204,17 @@ fun TrackEditDialog(vm: LoopViewModel, track: Track, tick: State<Long>, onClose:
                 Text(S.reverbLabel((reverb * 100).roundToInt()), fontWeight = FontWeight.SemiBold, color = TextHi)
                 Slider(value = reverb, onValueChange = { track.reverb = it })
                 Text(S.reverbHelp, fontSize = 12.sp)
+                Text(S.reverbRoomSection, fontSize = 12.sp, color = TextDim, modifier = Modifier.padding(top = 4.dp))
+                val size = engine.reverbSize
+                Text(S.reverbSizeLabel((size * 100).roundToInt()), color = TextHi)
+                Slider(value = size, onValueChange = { engine.reverbSize = it }, onValueChangeFinished = { vm.savePrefs() })
+                val seconds = engine.reverbSeconds
+                Text(S.reverbTimeLabel(seconds), color = TextHi)
+                Slider(
+                    value = seconds, valueRange = com.loopstation.audio.LoopEngine.REVERB_MIN_SECONDS..com.loopstation.audio.LoopEngine.REVERB_MAX_SECONDS,
+                    onValueChange = { engine.reverbSeconds = (it * 10).roundToInt() / 10f },
+                    onValueChangeFinished = { vm.savePrefs() },
+                )
 
                 Text(S.pitchTempoSection, fontSize = 12.sp, color = TextDim, modifier = Modifier.padding(top = 8.dp))
                 Text(S.pitchLabel(pitch), fontWeight = FontWeight.SemiBold, color = if (editable) TextHi else TextDim)

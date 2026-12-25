@@ -162,6 +162,9 @@ public:
     void previewStop();
     /** Position de lecture dans le segment pré-écouté, ou -1 s'il n'y en a pas. */
     std::atomic<int> previewPos{-1};
+    // Réverbération commune : taille de la salle (0 à 1) et durée de la queue (secondes)
+    std::atomic<float> reverbSize{Reverb::kDefaultSize};
+    std::atomic<float> reverbSeconds{Reverb::kDefaultSeconds};
 
     /** Chargement d'une session : loadTrack() pour chaque piste, puis loadCommit(). */
     bool loadTrack(int i, const float *data, int len, int64_t originT, float volume, float pan, bool reverse,

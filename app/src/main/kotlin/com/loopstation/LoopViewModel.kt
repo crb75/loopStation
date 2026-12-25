@@ -82,6 +82,8 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
         engine.clickOn = prefs.getBoolean("click", false)
         engine.countIn = prefs.getBoolean("countIn", false)
         engine.clickVolume = prefs.getFloat("clickVolume", 0.6f)
+        engine.reverbSize = prefs.getFloat("reverbSize", 0.5f)
+        engine.reverbSeconds = prefs.getFloat("reverbSeconds", 1.2f)
         engine.quantize = Quantize.entries[prefs.getInt("quantize", Quantize.MEASURE.ordinal).coerceIn(0, 2)]
         engine.bpm = prefs.getFloat("bpm", 120f)
         engine.beats = prefs.getInt("beats", 4)
@@ -108,6 +110,8 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
             .putBoolean("click", engine.clickOn)
             .putBoolean("countIn", engine.countIn)
             .putFloat("clickVolume", engine.clickVolume)
+            .putFloat("reverbSize", engine.reverbSize)
+            .putFloat("reverbSeconds", engine.reverbSeconds)
             .putInt("quantize", engine.quantize.ordinal)
             .putFloat("bpm", engine.bpm)
             .putInt("beats", engine.beats)

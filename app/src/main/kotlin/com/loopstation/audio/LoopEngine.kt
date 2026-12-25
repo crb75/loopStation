@@ -61,6 +61,8 @@ internal object NativeBridge {
     const val LOFI_AMT = 23
     const val NEEDS_RESTART = 24
     const val PREVIEW_POS = 25
+    const val REVERB_SIZE = 26
+    const val REVERB_SECONDS = 27
 
     const val T_STATE = 100
     const val T_LEN = 101
@@ -179,6 +181,10 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
     var clickOn: Boolean get() = flag(NativeBridge.CLICK_ON); set(v) = put(NativeBridge.CLICK_ON, v)
     var clickVolume: Float get() = g(NativeBridge.CLICK_VOLUME).toFloat(); set(v) = put(NativeBridge.CLICK_VOLUME, v)
     var countIn: Boolean get() = flag(NativeBridge.COUNT_IN); set(v) = put(NativeBridge.COUNT_IN, v)
+
+    /** Réverbération commune aux pistes : taille de la salle de 0 à 1, durée de la queue en secondes. */
+    var reverbSize: Float get() = g(NativeBridge.REVERB_SIZE).toFloat(); set(v) = put(NativeBridge.REVERB_SIZE, v)
+    var reverbSeconds: Float get() = g(NativeBridge.REVERB_SECONDS).toFloat(); set(v) = put(NativeBridge.REVERB_SECONDS, v)
     var quantize: Quantize
         get() = Quantize.entries[g(NativeBridge.QUANTIZE).toInt().coerceIn(0, 2)]
         set(v) = put(NativeBridge.QUANTIZE, v.ordinal)
@@ -306,6 +312,8 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
         @Volatile private var instance: LoopEngine? = null
 
         /** Pistes visibles à la fois : une « banque ». */
+        const val REVERB_MIN_SECONDS = 0.3f
+        const val REVERB_MAX_SECONDS = 6f
         const val BANK_SIZE = 5
 
         /** Le moteur gère toujours toutes les pistes ; le mode multi-pistes ne fait que montrer la seconde banque. */

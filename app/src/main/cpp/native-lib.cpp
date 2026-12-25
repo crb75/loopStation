@@ -147,6 +147,7 @@ enum Param {
     RUNNING = 1, TRANSPORT, BPM, BEATS, LOCKED, MEASURE_LEN, LOOP_LEN, CLICK_ON, CLICK_VOLUME, COUNT_IN,
     QUANTIZE, MONITOR, LATENCY, INPUT_PEAK, OUTPUT_PEAK, CAL_STATE, ANY_ACTIVE,
     FILTER_ON, FILTER_AMT, DELAY_ON, DELAY_AMT, LOFI_ON, LOFI_AMT, NEEDS_RESTART, PREVIEW_POS,
+    REVERB_SIZE, REVERB_SECONDS,
     T_STATE = 100, T_LEN, T_ORIGIN, T_VOLUME, T_PAN, T_REVERSE, T_PEAK, T_HAS_LAYER, T_LAYER_ON, T_PITCH, T_TEMPO, T_REVERB,
 };
 enum Command {
@@ -210,6 +211,8 @@ Java_com_loopstation_audio_NativeBridge_get(JNIEnv *, jobject, jlong h, jint id,
         case LOFI_AMT: return e.fx.lofiAmt.load();
         case NEEDS_RESTART: return app(h)->io.needsRestart.load();
         case PREVIEW_POS: return e.previewPos.load();
+        case REVERB_SIZE: return e.reverbSize.load();
+        case REVERB_SECONDS: return e.reverbSeconds.load();
         default: return 0;
     }
 }
@@ -241,6 +244,10 @@ Java_com_loopstation_audio_NativeBridge_set(JNIEnv *, jobject, jlong h, jint id,
         case DELAY_AMT: e.fx.delayAmt = (float) v; break;
         case LOFI_ON: e.fx.lofiOn = on; break;
         case LOFI_AMT: e.fx.lofiAmt = (float) v; break;
+        case REVERB_SIZE: e.reverbSize = std::clamp((float) v, 0.f, 1.f); break;
+        case REVERB_SECONDS:
+            e.reverbSeconds = std::clamp((float) v, loop::Reverb::kMinSeconds, loop::Reverb::kMaxSeconds);
+            break;
         default: break;
     }
 }

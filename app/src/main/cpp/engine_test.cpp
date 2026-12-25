@@ -620,6 +620,71 @@ static void reverbIsPerTrackAndRingsOut() {
     saved.e.maintenance();
 }
 
+static void reverbSizeAndDurationAreAdjustable() {
+    // Un son bref dans une boucle de 8 s, réverbération à fond ; on mesure la queue sur 7 s.
+    std::vector<float> clip(kSr * 8, 0.f);
+    for (int i = 0; i < 2400; i++) clip[i] = 0.5f * (float) std::sin(2 * M_PI * 440.0 * i / kSr);
+    struct Tail { double early, late, veryLate; std::vector<float> out; };
+    auto measure = [&](float size, float seconds) {
+        Rig r;
+        r.e.reverbSize = size;
+        r.e.reverbSeconds = seconds;
+        r.e.importTrack(0, clip.data(), (int) clip.size());
+        r.run(kBlock);
+        r.e.tracks[0].volume = 1;
+        r.e.tracks[0].reverb = 1;
+        r.e.allStartStop();
+        r.clearOut();
+        r.run(kSr * 7);
+        Tail t{rmsOf(r.outL, 4800, 14400), rmsOf(r.outL, kSr, kSr + 9600), rmsOf(r.outL, kSr * 4, kSr * 4 + 9600), r.outL};
+        for (float v : r.outL) CHECK(std::fabs(v) < 1.f);
+        return t;
+    };
+    // la durée : 60 dB perdus en « seconds », à 6 dB près (les aigus s'amortissent plus vite)
+    for (float seconds : {0.5f, 1.2f, 4.f}) {
+        Tail t = measure(0.5f, seconds);
+        double span = (kSr + 4800 - 9600) / (double) kSr;  // écart entre les centres des deux fenêtres
+        double dropDb = 20 * std::log10(t.early / std::max(t.late, 1e-12));
+        double expected = 60.0 * span / seconds;
+        CHECK(dropDb > expected * 0.7 && dropDb < expected * 1.4 + 6);
+    }
+    Tail shortTail = measure(0.5f, 0.5f), longTail = measure(0.5f, 4.f);
+    CHECK(shortTail.veryLate < 1e-6);
+    CHECK(longTail.veryLate > 1e-4);
+    // le niveau du début de queue reste du même ordre d'une durée à l'autre
+    CHECK(longTail.early < 2.5 * shortTail.early && shortTail.early < 2.5 * longTail.early);
+    // la taille change le son sans changer la durée
+    Tail small = measure(0.f, 1.2f), large = measure(1.f, 1.2f);
+    double diff = 0;
+    for (size_t i = 4800; i < 24000; i++) diff += std::fabs(small.out[i] - large.out[i]);
+    CHECK(diff > 0.01);
+    CHECK(large.late < 3 * small.late && small.late < 3 * large.late);
+    // réglages modifiés pendant que la queue sonne : ni saut de niveau ni instabilité
+    Rig live;
+    live.e.importTrack(0, clip.data(), (int) clip.size());
+    live.run(kBlock);
+    live.e.tracks[0].volume = 1;
+    live.e.tracks[0].reverb = 1;
+    live.e.allStartStop();
+    live.clearOut();
+    for (int k = 0; k < 40; k++) {
+        live.e.reverbSize = (k % 5) / 4.f;
+        live.e.reverbSeconds = 0.3f + (k % 7);
+        live.run(4800);
+    }
+    double peak = 0;
+    for (float v : live.outL) peak = std::max(peak, (double) std::fabs(v));
+    CHECK(peak < 0.6);
+    // hors bornes : ramené dans les limites, la queue finit par s'éteindre
+    live.e.reverbSeconds = 1000;
+    live.e.reverbSize = 5;
+    live.e.allStartStop();
+    live.run(kSr * 20);
+    live.clearOut();
+    live.run(4800);
+    CHECK(rmsOf(live.outL, 0, 4800) == 0);
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -657,6 +722,7 @@ int main() {
         {"pitchAndTempoAreIndependentPerTrack", pitchAndTempoAreIndependentPerTrack},
         {"loopPointHasNoGapAndStartsAtFullLevel", loopPointHasNoGapAndStartsAtFullLevel},
         {"reverbIsPerTrackAndRingsOut", reverbIsPerTrackAndRingsOut},
+        {"reverbSizeAndDurationAreAdjustable", reverbSizeAndDurationAreAdjustable},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {

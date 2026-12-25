@@ -605,6 +605,7 @@ void LoopEngine::processChunk(const float *in, float *out, int n) {
 
     // Réverbération : traitée tant qu'une piste l'alimente, puis le temps que sa queue s'éteigne,
     // y compris après l'arrêt des boucles.
+    reverb_.setParams(reverbSize.load(std::memory_order_relaxed), reverbSeconds.load(std::memory_order_relaxed));
     if (sendUsed_) reverbTail_ = reverb_.tailFrames();
     if (reverbTail_ > 0) {
         reverb_.process(sendL_, sendR_, mixL_, mixR_, n);

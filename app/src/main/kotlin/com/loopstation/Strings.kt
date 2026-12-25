@@ -124,6 +124,9 @@ interface Strings {
     fun trackEditTitle(track: Int): String
     fun reverbLabel(percent: Int): String
     val reverbHelp: String
+    val reverbRoomSection: String
+    fun reverbSizeLabel(percent: Int): String
+    fun reverbTimeLabel(seconds: Float): String
     val pitchTempoSection: String
     fun pitchLabel(semitones: Int): String
     fun tempoLabel(percent: Int): String
@@ -254,6 +257,9 @@ private object Fr : Strings {
     override fun trackEditTitle(track: Int) = "Piste $track — réglages"
     override fun reverbLabel(percent: Int) = "Réverbération : $percent %"
     override val reverbHelp = "S'entend aussitôt. Suit le volume et le panoramique de la piste."
+    override val reverbRoomSection = "Salle — commune à toutes les pistes"
+    override fun reverbSizeLabel(percent: Int) = "Taille : $percent %"
+    override fun reverbTimeLabel(seconds: Float) = "Durée : ${I18n.fmt("%.1f", seconds)} s"
     override val pitchTempoSection = "Hauteur et tempo — pris en compte avec « Appliquer »"
     override fun pitchLabel(semitones: Int) =
         "Hauteur : " + (if (semitones > 0) "+" else "") + "$semitones demi-ton" + if (kotlin.math.abs(semitones) > 1) "s" else ""
@@ -373,6 +379,9 @@ private object En : Strings {
     override fun trackEditTitle(track: Int) = "Track $track — settings"
     override fun reverbLabel(percent: Int) = "Reverb: $percent%"
     override val reverbHelp = "Heard immediately. Follows the track's volume and panning."
+    override val reverbRoomSection = "Room — shared by all tracks"
+    override fun reverbSizeLabel(percent: Int) = "Size: $percent%"
+    override fun reverbTimeLabel(seconds: Float) = "Decay: ${I18n.fmt("%.1f", seconds)} s"
     override val pitchTempoSection = "Pitch and tempo — taken into account with “Apply”"
     override fun pitchLabel(semitones: Int) =
         "Pitch: " + (if (semitones > 0) "+" else "") + "$semitones semitone" + if (kotlin.math.abs(semitones) > 1) "s" else ""
