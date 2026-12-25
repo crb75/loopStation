@@ -93,4 +93,60 @@ bool timeStretch(const float *in, int inLen, float *out, int outLen, int sampleR
     return true;
 }
 
+namespace {
+
+/** Passe-bas du 4e ordre (deux cellules de Butterworth), contre le repliement quand on monte la hauteur. */
+void lowpass(float *x, int n, double cutoff, int sampleRate) {
+    double w0 = 2 * M_PI * cutoff / sampleRate;
+    double cosw = std::cos(w0), alpha = std::sin(w0) / (2 * 0.7071);
+    double a0 = 1 + alpha;
+    auto b0 = (float) ((1 - cosw) / 2 / a0), b1 = (float) ((1 - cosw) / a0), b2 = b0;
+    auto a1 = (float) (-2 * cosw / a0), a2 = (float) ((1 - alpha) / a0);
+    for (int pass = 0; pass < 2; pass++) {
+        float x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+        for (int i = 0; i < n; i++) {
+            float in = x[i];
+            float out = b0 * in + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+            x2 = x1; x1 = in;
+            y2 = y1; y1 = out;
+            x[i] = out;
+        }
+    }
+}
+
+}  // namespace
+
+bool pitchTempo(const float *in, int inLen, float *out, int outLen, double pitchFactor, int sampleRate) {
+    if (inLen <= 0 || outLen <= 0) return true;
+    // Durée intermédiaire : lue `pitchFactor` fois plus vite, elle donne la durée voulue.
+    long mid = std::max<long>(2, std::lround(outLen * pitchFactor));
+    if (mid == outLen) return timeStretch(in, inLen, out, outLen, sampleRate);  // hauteur inchangée
+
+    std::vector<float> tmp;
+    try {
+        tmp.resize(mid);
+    } catch (const std::bad_alloc &) {
+        return false;
+    }
+    if (mid == inLen) {
+        std::memcpy(tmp.data(), in, sizeof(float) * inLen);  // simple changement de vitesse de lecture
+    } else if (!timeStretch(in, inLen, tmp.data(), (int) mid, sampleRate)) {
+        return false;
+    }
+    if (pitchFactor > 1.001) lowpass(tmp.data(), (int) mid, 0.45 * sampleRate / pitchFactor, sampleRate);
+
+    // Rééchantillonnage par interpolation cubique, en bouclant sur les bords.
+    const double step = (double) mid / outLen;
+    const float *t = tmp.data();
+    auto at = [&](long i) { return t[((i % mid) + mid) % mid]; };
+    for (int i = 0; i < outLen; i++) {
+        double pos = i * step;
+        long k = (long) pos;
+        auto f = (float) (pos - k);
+        float p0 = at(k - 1), p1 = at(k), p2 = at(k + 1), p3 = at(k + 2);
+        out[i] = p1 + 0.5f * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0)));
+    }
+    return true;
+}
+
 }  // namespace loop

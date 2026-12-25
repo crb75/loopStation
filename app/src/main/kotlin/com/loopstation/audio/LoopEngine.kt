@@ -27,6 +27,7 @@ internal object NativeBridge {
         h: Long, track: Int, data: FloatArray, len: Int, origin: Long, volume: Float, pan: Float, reverse: Boolean,
     ): Boolean
     external fun importTrack(h: Long, track: Int, data: FloatArray, len: Int, stretch: Boolean, sourceBpm: Float): Float
+    external fun transformTrack(h: Long, track: Int, semitones: Float, tempoPercent: Float): Int
     external fun detectTempo(data: FloatArray, sampleRate: Int): Float
     external fun preview(h: Long, data: FloatArray?, offset: Int, len: Int)
     external fun loadCommit(h: Long, measureLen: Int, loopLen: Int, bpm: Float, beats: Int)
@@ -69,6 +70,8 @@ internal object NativeBridge {
     const val T_PEAK = 106
     const val T_HAS_LAYER = 107
     const val T_LAYER_ON = 108
+    const val T_PITCH = 109
+    const val T_TEMPO = 110
 
     const val CMD_MAIN = 0
     const val CMD_STOP = 1
@@ -103,6 +106,10 @@ class Track internal constructor(private val h: Long, val index: Int) {
     /** Un overdub peut être annulé (layerOn) ou rétabli (!layerOn). */
     val hasLayer: Boolean get() = g(NativeBridge.T_HAS_LAYER) != 0.0
     val layerOn: Boolean get() = g(NativeBridge.T_LAYER_ON) != 0.0
+    /** Transposition appliquée à la piste, en demi-tons (0 = hauteur d'origine). */
+    val pitch: Int get() = g(NativeBridge.T_PITCH).toInt()
+    /** Tempo appliqué à la piste, en pour cent de sa vitesse d'origine. */
+    val tempo: Int get() = Math.round(g(NativeBridge.T_TEMPO)).toInt()
 }
 
 class TrackData(
@@ -215,6 +222,15 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
      */
     fun importTrack(i: Int, samples: FloatArray, stretch: Boolean, sourceBpm: Float = 0f): Float =
         NativeBridge.importTrack(handle, i, samples, samples.size, stretch, sourceBpm)
+
+    /**
+     * Change la hauteur ([semitones], -12 à +12) et le tempo ([tempoPercent], 50 à 200) d'une piste,
+     * indépendamment l'un de l'autre. Les valeurs sont absolues : (0, 100) restitue le son d'origine.
+     * Renvoie 0 si c'est lancé, 1 si la piste est vide ou en enregistrement, 2 si la boucle obtenue
+     * serait trop longue ou trop courte, 3 faute de mémoire.
+     */
+    fun transformTrack(i: Int, semitones: Int, tempoPercent: Int): Int =
+        NativeBridge.transformTrack(handle, i, semitones.toFloat(), tempoPercent.toFloat())
 
     /** Tempo estimé d'un enregistrement en BPM (juste à un facteur 2 près), ou 0 sans pulsation détectable. */
     fun detectTempo(samples: FloatArray): Float = NativeBridge.detectTempo(samples, sampleRate)

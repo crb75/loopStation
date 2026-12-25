@@ -147,7 +147,7 @@ enum Param {
     RUNNING = 1, TRANSPORT, BPM, BEATS, LOCKED, MEASURE_LEN, LOOP_LEN, CLICK_ON, CLICK_VOLUME, COUNT_IN,
     QUANTIZE, MONITOR, LATENCY, INPUT_PEAK, OUTPUT_PEAK, CAL_STATE, ANY_ACTIVE,
     FILTER_ON, FILTER_AMT, DELAY_ON, DELAY_AMT, LOFI_ON, LOFI_AMT, NEEDS_RESTART, PREVIEW_POS,
-    T_STATE = 100, T_LEN, T_ORIGIN, T_VOLUME, T_PAN, T_REVERSE, T_PEAK, T_HAS_LAYER, T_LAYER_ON,
+    T_STATE = 100, T_LEN, T_ORIGIN, T_VOLUME, T_PAN, T_REVERSE, T_PEAK, T_HAS_LAYER, T_LAYER_ON, T_PITCH, T_TEMPO,
 };
 enum Command {
     MAIN = 0, STOP, CLEAR, UNDO_REDO, TOGGLE_REVERSE, ALL_START_STOP, CLEAR_ALL, CALIBRATE, RESET_CAL, MAINTENANCE,
@@ -178,6 +178,8 @@ Java_com_loopstation_audio_NativeBridge_get(JNIEnv *, jobject, jlong h, jint id,
             case T_PEAK: return t.peak.load();
             case T_HAS_LAYER: return t.layer.load() != nullptr;
             case T_LAYER_ON: return t.layerOn.load();
+            case T_PITCH: return t.pitch.load();
+            case T_TEMPO: return t.tempo.load();
             default: return 0;
         }
     }
@@ -291,6 +293,13 @@ Java_com_loopstation_audio_NativeBridge_importTrack(JNIEnv *env, jobject, jlong 
     float ratio = app(h)->engine.importTrack(track, p, len, stretch, sourceBpm);
     env->ReleaseFloatArrayElements(data, p, JNI_ABORT);
     return ratio;
+}
+
+/** Change la hauteur et le tempo d'une piste ; voir LoopEngine::transformTrack pour le code renvoyé. */
+JNIEXPORT jint JNICALL
+Java_com_loopstation_audio_NativeBridge_transformTrack(JNIEnv *, jobject, jlong h, jint track, jfloat semitones,
+                                                       jfloat tempoPercent) {
+    return app(h)->engine.transformTrack(track, semitones, tempoPercent);
 }
 
 /** Tempo estimé du fichier en BPM, ou 0 s'il n'a pas de pulsation détectable. */

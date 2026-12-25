@@ -181,6 +181,16 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Applique une hauteur (demi-tons) et un tempo (%) à une piste ; le calcul prend une seconde ou deux. */
+    fun transformTrack(track: Int, semitones: Int, tempoPercent: Int) = background {
+        when (engine.transformTrack(track, semitones, tempoPercent)) {
+            0 -> S.trackTransformed(track + 1)
+            1 -> S.transformRefused(track + 1)
+            2 -> S.transformTooLong
+            else -> S.outOfMemory
+        }
+    }
+
     /** Fichier décodé en attente de découpe : l'utilisateur choisit le segment à garder. */
     class PendingImport(
         val track: Int, val samples: FloatArray, val truncated: Boolean,

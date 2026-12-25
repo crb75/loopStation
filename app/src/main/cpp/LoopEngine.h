@@ -46,6 +46,12 @@ struct Track {
     std::atomic<bool> reverse{false};
     std::atomic<float> peak{0.f};
     std::atomic<bool> needsTrim{false};
+    // Transformation hauteur / tempo en cours : `orig` garde le son d'avant, pour repartir de lui à chaque
+    // nouveau réglage au lieu d'empiler les traitements. Nul quand la piste n'est pas transformée.
+    std::atomic<Block *> orig{nullptr};
+    std::atomic<float> pitch{0.f};    // demi-tons
+    std::atomic<float> tempo{100.f};  // pour cent de la vitesse d'origine
+    std::atomic<int> generation{0};   // change à chaque remplacement du contenu de la piste
 
     // fil audio uniquement
     float gainL = 0, gainR = 0;
@@ -132,6 +138,17 @@ public:
     float importTrack(int i, const float *data, int len, bool stretch = false, float sourceBpm = 0);
 
     /**
+     * Change la hauteur (en demi-tons, -12 à +12) et le tempo (en pour cent, 50 à 200) d'une piste,
+     * indépendamment l'un de l'autre. Les valeurs sont absolues : elles s'appliquent au son d'origine
+     * de la piste, pas au résultat du réglage précédent, et (0, 100) le restitue tel quel.
+     * Un autre tempo que 100 change la longueur de la boucle. Un overdub enregistré après coup devient
+     * le nouveau son d'origine (hauteur et tempo reviennent à 0 et 100).
+     * Renvoie 0 si la transformation est lancée, 1 si la piste est vide ou en cours d'enregistrement,
+     * 2 si la boucle obtenue serait trop longue ou trop courte, 3 faute de mémoire.
+     */
+    int transformTrack(int i, float semitones, float tempoPercent);
+
+    /**
      * Pré-écoute : joue `data` en boucle par-dessus le mix, jusqu'à previewStop() ou un nouvel appel.
      * Sert à écouter un segment de fichier avant de l'importer.
      */
@@ -177,7 +194,7 @@ public:
 private:
     enum class CmdType {
         StartRec, CloseRec, StartDub, EndDub, Play, Stop, Clear, UndoRedo,
-        StopAll, StartAll, SwapBase, Load, Calibrate, Import, Preview, PreviewStop
+        StopAll, StartAll, SwapBase, Load, Calibrate, Import, Preview, PreviewStop, Transform
     };
     struct LoadData {
         Block *buf[kMaxTracks] = {};
@@ -198,6 +215,8 @@ private:
         int len = 0;
         bool exact = false;  // Import : longueur déjà calée, à prendre telle quelle
         float bpmHint = 0;   // Import : tempo du fichier s'il est connu
+        float pitch = 0, tempo = 100;  // Transform
+        int generation = 0;            // Transform : contenu de la piste sur lequel le calcul a porté
         LoadData *load = nullptr;
     };
     struct Garbage {
@@ -226,6 +245,7 @@ private:
         }
     };
 
+    bool snapshotLocked(int i, std::vector<float> &out);  // apiMutex_ déjà pris
     bool post(const Cmd &c);  // libère les tampons de la commande si la file est pleine
     static void freeLoad(LoadData *d);
     void discard(Block *b);   // fil audio : remet un tampon à l'application pour libération

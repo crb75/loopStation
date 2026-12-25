@@ -437,6 +437,74 @@ static void firstImportUsesDetectedTempoToCountMeasures() {
     }
 }
 
+static void pitchAndTempoAreIndependentPerTrack() {
+    Rig r;
+    std::vector<float> tone(96000);
+    for (size_t i = 0; i < tone.size(); i++) tone[i] = 0.5f * (float) std::sin(2 * M_PI * 440.0 * i / kSr);
+    r.e.importTrack(0, tone.data(), 96000);
+    r.e.importTrack(1, tone.data(), 96000);
+    r.run(kBlock);
+    Track &tr = r.e.tracks[0];
+    double freq, rms;
+    auto apply = [&](float st, float pct) {
+        int code = r.e.transformTrack(0, st, pct);
+        r.run(kBlock);
+        r.e.maintenance();
+        return code;
+    };
+
+    // hauteur seule : une octave au-dessus, même durée
+    CHECK(apply(12, 100) == 0);
+    CHECK(tr.len == 96000);
+    CHECK_NEAR(tr.pitch, 12, 0);
+    measure(tr.buf.load()->data, 2000, 94000, freq, rms);
+    CHECK_NEAR(freq, 880, 9);
+    CHECK(rms > 0.3 && rms < 0.4);
+
+    // tempo seul : deux fois plus vite, même hauteur. Les réglages sont absolus : on repart du son d'origine.
+    CHECK(apply(0, 200) == 0);
+    CHECK(tr.len == 48000);
+    measure(tr.buf.load()->data, 2000, 46000, freq, rms);
+    CHECK_NEAR(freq, 440, 5);
+    CHECK(rms > 0.3 && rms < 0.4);
+
+    // les deux à la fois : une quinte en dessous (-7 demi-tons), un quart plus lent
+    CHECK(apply(-7, 80) == 0);
+    CHECK(tr.len == 120000);
+    measure(tr.buf.load()->data, 2000, 118000, freq, rms);
+    CHECK_NEAR(freq, 440 * std::pow(2.0, -7 / 12.0), 4);
+    CHECK(rms > 0.3 && rms < 0.4);
+
+    // retour à (0, 100) : le son d'origine, à l'échantillon près (hors fondu de bouclage)
+    CHECK(apply(0, 0 + 100) == 0);
+    CHECK(tr.len == 96000);
+    CHECK(tr.orig.load() == nullptr);
+    const float *restored = tr.buf.load()->data;
+    for (int i = 1000; i < 95000; i += 997) CHECK_NEAR(restored[i], tone[i], 1e-6);
+
+    // l'autre piste n'a pas bougé
+    CHECK(r.e.tracks[1].len == 96000);
+    CHECK_NEAR(r.e.tracks[1].pitch, 0, 0);
+
+    // refus : piste vide, boucle trop longue
+    CHECK(r.e.transformTrack(2, 3, 100) == 1);
+    std::vector<float> longLoop(kSr * 100, 0.1f);
+    r.e.importTrack(2, longLoop.data(), (int) longLoop.size());
+    r.run(kBlock);
+    r.e.quantize = Quantize::Off;
+    CHECK(r.e.transformTrack(2, 0, 50) == 2);  // 200 s dépasserait la durée maximale
+
+    // un overdub fait après coup devient le nouveau son d'origine
+    CHECK(apply(5, 100) == 0);
+    r.e.allStartStop(); r.run(kBlock);
+    r.e.pressMain(0); r.run(kBlock);
+    CHECK(tr.state == TrackState::Overdubbing);
+    CHECK_NEAR(tr.pitch, 0, 0);
+    CHECK(tr.orig.load() == nullptr);
+    r.e.pressMain(0); r.run(kBlock * 4);
+    r.e.maintenance();
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -471,6 +539,7 @@ int main() {
         {"tempoDetectionFindsBeat", tempoDetectionFindsBeat},
         {"importUsesDetectedTempo", importUsesDetectedTempo},
         {"firstImportUsesDetectedTempoToCountMeasures", firstImportUsesDetectedTempoToCountMeasures},
+        {"pitchAndTempoAreIndependentPerTrack", pitchAndTempoAreIndependentPerTrack},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {

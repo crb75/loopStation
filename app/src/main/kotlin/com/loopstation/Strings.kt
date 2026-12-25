@@ -120,6 +120,19 @@ interface Strings {
     val unsupportedPcm: String
     val emptyAudio: String
 
+    // Hauteur et tempo d'une piste
+    fun trackEditTitle(track: Int): String
+    fun pitchLabel(semitones: Int): String
+    fun tempoLabel(percent: Int): String
+    fun lengthChange(before: Float, after: Float): String
+    val tempoSyncHint: String
+    val trackEditHelp: String
+    val reset: String
+    val apply: String
+    fun trackTransformed(track: Int): String
+    fun transformRefused(track: Int): String
+    val transformTooLong: String
+
     // Divers
     val outOfMemory: String
     fun error(detail: String): String
@@ -235,6 +248,21 @@ private object Fr : Strings {
     override val unsupportedPcm = "format PCM non pris en charge"
     override val emptyAudio = "fichier audio vide ou illisible"
 
+    override fun trackEditTitle(track: Int) = "Piste $track — hauteur et tempo"
+    override fun pitchLabel(semitones: Int) =
+        "Hauteur : " + (if (semitones > 0) "+" else "") + "$semitones demi-ton" + if (kotlin.math.abs(semitones) > 1) "s" else ""
+    override fun tempoLabel(percent: Int) = "Tempo : $percent %"
+    override fun lengthChange(before: Float, after: Float) = I18n.fmt("Durée de la boucle : %.2f s → %.2f s", before, after)
+    override val tempoSyncHint = "À ×½, ×1 ou ×2, la piste reste calée sur les autres ; à un autre tempo, " +
+        "elle tourne à son propre rythme."
+    override val trackEditHelp = "Les deux réglages sont indépendants et s'appliquent au son d'origine de la piste : " +
+        "0 et 100 % le restituent tel quel. Un overdub enregistré ensuite devient le nouveau son d'origine."
+    override val reset = "Réinitialiser"
+    override val apply = "Appliquer"
+    override fun trackTransformed(track: Int) = "Piste $track modifiée"
+    override fun transformRefused(track: Int) = "Piste $track : arrêtez l'enregistrement avant de la modifier"
+    override val transformTooLong = "Boucle trop longue ou trop courte à ce tempo"
+
     override val outOfMemory = "Mémoire insuffisante"
     override fun error(detail: String) = "Erreur : $detail"
     override val decimalSeparator = ","
@@ -335,6 +363,21 @@ private object En : Strings {
     override val noAudioTrack = "no audio track in this file"
     override val unsupportedPcm = "unsupported PCM format"
     override val emptyAudio = "empty or unreadable audio file"
+
+    override fun trackEditTitle(track: Int) = "Track $track — pitch and tempo"
+    override fun pitchLabel(semitones: Int) =
+        "Pitch: " + (if (semitones > 0) "+" else "") + "$semitones semitone" + if (kotlin.math.abs(semitones) > 1) "s" else ""
+    override fun tempoLabel(percent: Int) = "Tempo: $percent%"
+    override fun lengthChange(before: Float, after: Float) = I18n.fmt("Loop length: %.2f s → %.2f s", before, after)
+    override val tempoSyncHint = "At ×½, ×1 or ×2 the track stays aligned with the others; at any other tempo " +
+        "it runs at its own pace."
+    override val trackEditHelp = "Both settings are independent and apply to the track's original sound: " +
+        "0 and 100% restore it as it was. An overdub recorded afterwards becomes the new original."
+    override val reset = "Reset"
+    override val apply = "Apply"
+    override fun trackTransformed(track: Int) = "Track $track changed"
+    override fun transformRefused(track: Int) = "Track $track: stop recording before changing it"
+    override val transformTooLong = "Loop too long or too short at this tempo"
 
     override val outOfMemory = "Not enough memory"
     override fun error(detail: String) = "Error: $detail"

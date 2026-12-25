@@ -32,6 +32,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -120,6 +123,7 @@ private fun MainScreen(vm: LoopViewModel) {
     var showSettings by remember { mutableStateOf(false) }
     var showMemories by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
+    var editTrack by remember { mutableIntStateOf(-1) }
     // piste visée par l'import en cours ; conservée pendant que le sélecteur de fichier est affiché
     var importTarget by rememberSaveable { mutableIntStateOf(-1) }
     val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -136,7 +140,7 @@ private fun MainScreen(vm: LoopViewModel) {
         TransportPanel(vm, tick)
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (tr in engine.tracks.drop(shownBank * LoopEngine.BANK_SIZE).take(LoopEngine.BANK_SIZE)) {
-                TrackStrip(vm, tr, tick, Modifier.weight(1f).fillMaxHeight()) {
+                TrackStrip(vm, tr, tick, Modifier.weight(1f).fillMaxHeight(), onEdit = { editTrack = tr.index }) {
                     importTarget = tr.index
                     pickAudio.launch(arrayOf("audio/*"))
                 }
@@ -154,6 +158,7 @@ private fun MainScreen(vm: LoopViewModel) {
     if (showSettings) SettingsDialog(vm, tick) { showSettings = false }
     if (showMemories) MemoriesDialog(vm) { showMemories = false }
     if (showExport) ExportDialog(vm) { showExport = false }
+    if (editTrack >= 0) TrackEditDialog(vm, engine.tracks[editTrack], tick) { editTrack = -1 }
     vm.pendingImport?.let { TrimDialog(vm, it, tick) }
 }
 
@@ -257,7 +262,9 @@ private enum class Disp(val color: Color) {
 }
 
 @Composable
-private fun TrackStrip(vm: LoopViewModel, tr: Track, tick: State<Long>, modifier: Modifier, onImport: () -> Unit) {
+private fun TrackStrip(
+    vm: LoopViewModel, tr: Track, tick: State<Long>, modifier: Modifier, onEdit: () -> Unit, onImport: () -> Unit,
+) {
     val engine = vm.engine
     tick.value
     val st = tr.state
@@ -291,10 +298,34 @@ private fun TrackStrip(vm: LoopViewModel, tr: Track, tick: State<Long>, modifier
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Text("${tr.index + 1}", color = TextHi, fontSize = 18.sp, fontWeight = FontWeight.Black)
-        Text(disp.label, color = if (st == TrackState.EMPTY || st == TrackState.STOPPED) TextDim else disp.color,
-            fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(time, color = TextDim, fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+        // L'en-tête ouvre le réglage de hauteur et de tempo quand la piste contient une boucle au repos ou en lecture.
+        val editable = st == TrackState.PLAYING || st == TrackState.STOPPED
+        val edit by rememberUpdatedState(onEdit)
+        val pitch = tr.pitch
+        val tempo = tr.tempo
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                .background(if (editable) PanelHi.copy(alpha = 0.5f) else Color.Transparent)
+                .pointerInput(editable) { if (editable) detectTapGestures { edit() } },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(
+                "${tr.index + 1}" + if (editable) " ✎" else "",
+                color = TextHi, fontSize = 18.sp, fontWeight = FontWeight.Black, maxLines = 1,
+            )
+            Text(disp.label, color = if (st == TrackState.EMPTY || st == TrackState.STOPPED) TextDim else disp.color,
+                fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            if (pitch != 0 || tempo != 100) {
+                // piste transformée : on affiche ses réglages à la place de la durée
+                Text(
+                    (if (pitch > 0) "+$pitch" else "$pitch") + "♪ $tempo%",
+                    color = Cyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
+                )
+            } else {
+                Text(time, color = TextDim, fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+            }
+        }
 
         val hasLayer = tr.hasLayer
         if (st == TrackState.EMPTY) {

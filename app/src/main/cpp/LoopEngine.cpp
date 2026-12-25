@@ -151,6 +151,7 @@ LoopEngine::~LoopEngine() {
     for (auto &tr : tracks) {
         Block::free(tr.buf.load());
         Block::free(tr.layer.load());
+        Block::free(tr.orig.load());
     }
     Block::free(cal_);
     Block::free(preview_);
@@ -341,6 +342,10 @@ void LoopEngine::maintenance() {
 bool LoopEngine::snapshot(int i, std::vector<float> &out) {
     if (i < 0 || i >= trackCount_) return false;
     std::lock_guard<std::mutex> lock(apiMutex_);
+    return snapshotLocked(i, out);
+}
+
+bool LoopEngine::snapshotLocked(int i, std::vector<float> &out) {
     Track &tr = tracks[i];
     int len = tr.len.load();
     Block *buf = tr.buf.load();
@@ -443,6 +448,70 @@ float LoopEngine::importTrack(int i, const float *data, int len, bool stretch, f
     c.bpmHint = sourceBpm;
     if (!post(c)) return 0;
     return (float) content / len;
+}
+
+int LoopEngine::transformTrack(int i, float semitones, float tempoPercent) {
+    if (i < 0 || i >= trackCount_) return 1;
+    semitones = std::clamp(semitones, -12.f, 12.f);
+    tempoPercent = std::clamp(tempoPercent, 50.f, 200.f);
+    bool neutral = semitones == 0 && tempoPercent == 100;
+
+    // Copie du son d'origine sous verrou ; le calcul, long, se fait ensuite hors verrou.
+    std::vector<float> src;
+    bool hadOrig;
+    int generation;
+    try {
+        std::lock_guard<std::mutex> lock(apiMutex_);
+        Track &tr = tracks[i];
+        TrackState st = tr.state.load();
+        if (st != TrackState::Playing && st != TrackState::Stopped) return 1;
+        generation = tr.generation.load();
+        Block *o = tr.orig.load();
+        hadOrig = o != nullptr;
+        if (o) src.assign(o->data, o->data + o->size);
+        else if (!snapshotLocked(i, src)) return 1;
+    } catch (const std::bad_alloc &) {
+        return 3;
+    }
+    if (!hadOrig && neutral) return 0;  // rien à faire : la piste n'est pas transformée
+
+    int srcLen = (int) src.size();
+    int64_t newLen = std::llround(srcLen * 100.0 / tempoPercent);
+    if (newLen > maxFrames() || newLen < sr_ / 20) return 2;
+
+    Block *out = Block::make((int) newLen);
+    if (!out) return 3;
+    if (neutral) {
+        std::memcpy(out->data, src.data(), sizeof(float) * srcLen);
+    } else {
+        double pitchFactor = std::pow(2.0, semitones / 12.0);
+        if (!pitchTempo(src.data(), srcLen, out->data, (int) newLen, pitchFactor, sr_)) {
+            Block::free(out);
+            return 3;
+        }
+        fadeEdges(out->data, (int) newLen);  // le recollage n'est pas garanti continu au point de bouclage
+    }
+    Block *keep = nullptr;  // le son d'origine, à conserver à partir de la première transformation
+    if (!hadOrig) {
+        keep = Block::make(srcLen);
+        if (!keep) {
+            Block::free(out);
+            return 3;
+        }
+        std::memcpy(keep->data, src.data(), sizeof(float) * srcLen);
+    }
+
+    std::lock_guard<std::mutex> lock(apiMutex_);
+    Cmd c{};
+    c.type = CmdType::Transform;
+    c.track = i;
+    c.a = out;
+    c.b = keep;
+    c.len = (int) newLen;
+    c.pitch = semitones;
+    c.tempo = tempoPercent;
+    c.generation = generation;
+    return post(c) ? 0 : 3;
 }
 
 bool LoopEngine::previewStart(const float *data, int len) {
@@ -725,6 +794,11 @@ void LoopEngine::drainCommands() {
                     if (c.a) discard(tr.buf.exchange(c.a));
                     discard(tr.layer.load());
                     tr.layer = c.b;
+                    // ce qu'on enregistre par-dessus devient le nouveau son d'origine de la piste
+                    discard(tr.orig.exchange(nullptr));
+                    tr.pitch = 0;
+                    tr.tempo = 100;
+                    tr.generation++;
                     tr.layerOn = true;
                     tr.needsTrim = false;
                     tr.dubActive = true;
@@ -793,6 +867,7 @@ void LoopEngine::drainCommands() {
                     t.volume = d->volume[i];
                     t.pan = d->pan[i];
                     t.reverse = d->reverse[i];
+                    t.generation++;
                     t.state = TrackState::Stopped;
                     any = true;
                 }
@@ -821,7 +896,29 @@ void LoopEngine::drainCommands() {
                 tr.originT = 0;
                 tr.gainL = tr.gainR = 0;
                 tr.needsTrim = c.a->size > len;
+                tr.generation++;
                 tr.state = running.load() ? TrackState::Playing : TrackState::Stopped;
+                break;
+            }
+            case CmdType::Transform: {
+                TrackState st = tr.state.load();
+                if ((st == TrackState::Playing || st == TrackState::Stopped) &&
+                    tr.generation.load() == c.generation) {
+                    discard(tr.buf.exchange(c.a));
+                    discard(tr.layer.exchange(nullptr));  // l'overdub actif est déjà fondu dans le son d'origine
+                    tr.layerOn = false;
+                    tr.dubActive = false;
+                    tr.needsTrim = false;
+                    tr.len = c.len;
+                    if (c.b) discard(tr.orig.exchange(c.b));
+                    if (c.pitch == 0 && c.tempo == 100) discard(tr.orig.exchange(nullptr));
+                    tr.pitch = c.pitch;
+                    tr.tempo = c.tempo;
+                    tr.generation++;
+                } else {  // la piste a changé pendant le calcul : résultat périmé
+                    discard(c.a);
+                    discard(c.b);
+                }
                 break;
             }
             case CmdType::Preview:
@@ -885,6 +982,7 @@ void LoopEngine::startRec(Track &tr, int64_t t, Block *buf) {
     tr.recFrom = tr.originT.load();
     tr.recTo = INT64_MAX;
     tr.recActive = true;
+    tr.generation++;
     tr.state = TrackState::Recording;
 }
 
@@ -995,6 +1093,10 @@ void LoopEngine::clearTrack(Track &tr) {
     tr.state = TrackState::Empty;
     discard(tr.buf.exchange(nullptr));
     discard(tr.layer.exchange(nullptr));
+    discard(tr.orig.exchange(nullptr));
+    tr.pitch = 0;
+    tr.tempo = 100;
+    tr.generation++;
     tr.layerOn = false;
     tr.len = 0;
     tr.originT = 0;

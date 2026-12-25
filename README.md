@@ -8,6 +8,7 @@ Interface en Kotlin et Jetpack Compose ; moteur audio temps réel en C++, avec [
 
 - **5 pistes synchronisées**, ou **10 en mode multi-pistes** (deux banques, 1–5 et 6–10, qu'on affiche tour à tour pendant que toutes jouent), chacune avec son bouton REC → PLAY → OVERDUB, son fader de volume, son panoramique et son vumètre.
 - **Par piste** : STOP, UNDO / REDO du dernier overdub, lecture inversée (REV), effacement (appui long sur STOP).
+- **Hauteur et tempo par piste**, indépendants l'un de l'autre : transposition de ±12 demi-tons et tempo de 50 à 200 %, en touchant l'en-tête de la piste. Les réglages s'appliquent toujours au son d'origine, qu'on retrouve intact en revenant à 0 et 100 %.
 - **Tempo** : BPM réglable, tap tempo, signature de 2/4 à 7/4, métronome (CLIC) et décompte d'une mesure.
 - **Synchronisation** des pistes suivantes sur la mesure, sur la longueur de la première boucle, ou libre.
 - **Effets sur le mix** : filtre passe-bas, delay calé sur le tempo, lo-fi.
@@ -86,7 +87,7 @@ Android 8.0 (API 26) minimum.
 | --- | --- |
 | `cpp/LoopEngine.h`, `.cpp` | Cœur du looper en C++, indépendant d'Android : transport, pistes, enregistrement, overdub, métronome, effets, calibration. |
 | `cpp/Tempo.h`, `.cpp` | Détection du tempo des fichiers importés (courbe d'attaques + autocorrélation). |
-| `cpp/TimeStretch.h`, `.cpp` | Étirement temporel hors-ligne (WSOLA) des fichiers importés. |
+| `cpp/TimeStretch.h`, `.cpp` | Étirement temporel hors-ligne (WSOLA) et changement de hauteur ; sert à l'import et aux réglages par piste. |
 | `cpp/native-lib.cpp` | Flux Oboe (micro + sortie stéréo dans un même callback temps réel) et pont JNI. |
 | `cpp/engine_test.cpp` | Tests du moteur. |
 | `kotlin/…/audio/LoopEngine.kt` | Façade Kotlin du moteur natif : lecture de l'état, envoi des commandes. |
@@ -109,7 +110,8 @@ Toutes les pistes partagent un même transport (compteur de frames) : une piste 
 - **2 minutes** maximum par boucle. À l'import, seules les 5 premières minutes du fichier sont chargées pour la découpe.
 - Un fichier importé est réduit en mono.
 - La détection de tempo peut se tromper d'un facteur 2 (sans conséquence sur l'étirement) et échoue sur les sons sans pulsation nette ; le fichier est alors étiré vers le nombre entier de mesures le plus proche.
-- Au-delà d'environ ±30 % de variation de vitesse, l'étirement produit des artefacts audibles.
+- Au-delà d'environ ±30 % de variation de vitesse, l'étirement produit des artefacts audibles ; il en va de même pour les fortes transpositions.
+- Hauteur et tempo d'une piste sont calculés à la validation (une seconde ou deux), pas en continu pendant le jeu. À un tempo autre que ×½, ×1 ou ×2, la piste n'est plus calée sur les autres.
 - Le tempo ne peut plus être modifié une fois la première boucle enregistrée (pas d'étirement temporel).
 - La latence dépend de l'appareil et du périphérique (très élevée en Bluetooth) : la mesure automatique reste nécessaire.
 - L'audio s'arrête quand l'application passe en arrière-plan ; les boucles restent en mémoire.

@@ -12,4 +12,15 @@ namespace loop {
  */
 bool timeStretch(const float *in, int inLen, float *out, int outLen, int sampleRate);
 
+/**
+ * Change la hauteur et la durée d'une boucle, indépendamment l'une de l'autre.
+ * `out` (outLen frames) reçoit `in` (inLen frames) ramené à cette durée et transposé de `pitchFactor`
+ * (2 = une octave au-dessus, 0,5 = une octave en dessous, 1 = hauteur inchangée).
+ *
+ * Méthode : étirement temporel (timeStretch) vers une durée intermédiaire, puis rééchantillonnage vers
+ * la durée voulue ; c'est le rééchantillonnage qui déplace la hauteur. La boucle est traitée comme
+ * cyclique. Renvoie false si la mémoire manque.
+ */
+bool pitchTempo(const float *in, int inLen, float *out, int outLen, double pitchFactor, int sampleRate);
+
 }  // namespace loop
