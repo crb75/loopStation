@@ -2,7 +2,7 @@
 
 Looper multipiste pour Android, inspiré des loop stations de scène : on enregistre une boucle, elle tourne, et on empile d'autres pistes et overdubs par-dessus, en rythme.
 
-Application native en Kotlin et Jetpack Compose, sans dépendance audio externe.
+Interface en Kotlin et Jetpack Compose ; moteur audio temps réel en C++, avec [Oboe](https://github.com/google/oboe) pour des flux à faible latence.
 
 ## Fonctionnalités
 
@@ -38,7 +38,7 @@ Dans les deux cas, le tempo est ensuite verrouillé jusqu'à ce que toutes les p
 
 ## Compilation
 
-Prérequis : JDK 17 et le SDK Android (les plateformes manquantes sont téléchargées automatiquement si les licences sont acceptées). Indiquer le chemin du SDK dans `local.properties` (`sdk.dir=…`) ou dans la variable `ANDROID_HOME`.
+Prérequis : JDK 17 et le SDK Android. Les plateformes, le NDK et CMake manquants sont téléchargés automatiquement à la première compilation si les licences sont acceptées (prévoir plusieurs centaines de Mo). Indiquer le chemin du SDK dans `local.properties` (`sdk.dir=…`) ou dans la variable `ANDROID_HOME`.
 
 Compiler l'APK debug :
 
@@ -52,10 +52,10 @@ Installer sur un téléphone branché en USB, débogage activé :
 ./gradlew installDebug
 ```
 
-Lancer les tests unitaires du moteur audio :
+Lancer les tests du moteur audio. Ils tournent directement sur la machine de développement, sans Android, avec les vérifications mémoire du compilateur :
 
 ```bash
-./gradlew testDebugUnitTest
+app/src/main/cpp/run_tests.sh
 ```
 
 Android 8.0 (API 26) minimum.
@@ -64,13 +64,18 @@ Android 8.0 (API 26) minimum.
 
 | Fichier | Rôle |
 | --- | --- |
-| `audio/LoopEngine.kt` | Cœur du looper, indépendant d'Android : transport, pistes, enregistrement, overdub, métronome, effets, calibration. |
-| `audio/AudioIo.kt` | Thread temps réel reliant le micro et la sortie du téléphone au moteur. |
-| `data/Storage.kt` | Mémoires de session et export WAV. |
-| `LoopViewModel.kt` | Réglages persistants, tap tempo, tâches de fond. |
-| `ui/` | Interface Compose : écran principal, composants, dialogues. |
+| `cpp/LoopEngine.h`, `.cpp` | Cœur du looper en C++, indépendant d'Android : transport, pistes, enregistrement, overdub, métronome, effets, calibration. |
+| `cpp/native-lib.cpp` | Flux Oboe (micro + sortie stéréo dans un même callback temps réel) et pont JNI. |
+| `cpp/engine_test.cpp` | Tests du moteur. |
+| `kotlin/…/audio/LoopEngine.kt` | Façade Kotlin du moteur natif : lecture de l'état, envoi des commandes. |
+| `kotlin/…/audio/AudioIo.kt` | Ouverture, fermeture et reprise des flux audio. |
+| `kotlin/…/data/Storage.kt` | Mémoires de session et export WAV. |
+| `kotlin/…/LoopViewModel.kt` | Réglages persistants, tap tempo, tâches de fond. |
+| `kotlin/…/ui/` | Interface Compose : écran principal, composants, dialogues. |
 
-Les chemins sont relatifs à `app/src/main/kotlin/com/loopstation/`.
+Les chemins sont relatifs à `app/src/main/` ; `…` vaut `com/loopstation`.
+
+Le callback audio ne fait ni allocation, ni libération, ni verrou : l'application lui passe les tampons déjà alloués par une file sans verrou, et récupère de la même façon ceux à libérer.
 
 Toutes les pistes partagent un même transport (compteur de frames) : une piste lit `tampon[(transport − origine) mod longueur]`, ce qui les garde en phase quelles que soient leurs longueurs. Chaque piste est mono et placée dans le champ stéréo par son panoramique (loi à puissance constante). L'entrée du micro est écrite avec un décalage égal à la latence aller-retour, pour que ce qui a été joué sur un temps retombe sur ce temps.
 
@@ -79,5 +84,5 @@ Toutes les pistes partagent un même transport (compteur de frames) : une piste 
 - Entrée **mono** (micro) ; la stéréo vient du panoramique de chaque piste.
 - **2 minutes** maximum par boucle.
 - Le tempo ne peut plus être modifié une fois la première boucle enregistrée (pas d'étirement temporel).
-- Le moteur audio est en Kotlin (`AudioRecord` / `AudioTrack`) : la latence est plus élevée qu'avec un moteur natif.
+- La latence dépend de l'appareil et du périphérique (très élevée en Bluetooth) : la mesure automatique reste nécessaire.
 - L'audio s'arrête quand l'application passe en arrière-plan ; les boucles restent en mémoire.

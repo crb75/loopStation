@@ -1,0 +1,241 @@
+// Cœur du looper, sans dépendance Android : compilable et testable sur la machine de développement.
+//
+// Toutes les pistes partagent un transport (compteur de frames). Une piste joue
+// buf[(transport - originT) mod len], ce qui garde les pistes en phase quelles que soient leurs
+// longueurs. L'entrée est écrite avec un décalage de compensation de latence : ce qui arrive du
+// micro à l'instant t a été joué en entendant la boucle à l'instant t - latence.
+//
+// Fils d'exécution : process() tourne sur le fil audio temps réel et ne fait ni allocation,
+// ni libération, ni verrou. Toutes les autres méthodes publiques sont appelées par l'application
+// et sérialisées par un mutex ; elles communiquent avec le fil audio par une file sans verrou.
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+#include <vector>
+
+namespace loop {
+
+enum class TrackState : int { Empty = 0, Recording, Playing, Overdubbing, Stopped };
+enum class Quantize : int { Off = 0, Measure, Loop };
+enum class CalState : int { Idle = 0, Running, Ok, Failed };
+
+constexpr int kMaxTracks = 8;
+constexpr int kMaxSeconds = 120;
+constexpr int kCalClicks = 7;
+
+/** Tampon audio dont la taille voyage avec le pointeur (échange atomique entre fils). */
+struct Block {
+    int size = 0;
+    float *data = nullptr;
+    static Block *make(int size);  // mis à zéro ; nullptr si mémoire insuffisante
+    static void free(Block *b);
+};
+
+struct Track {
+    std::atomic<TrackState> state{TrackState::Empty};
+    std::atomic<Block *> buf{nullptr};    // premier enregistrement ; immuable une fois capturé
+    std::atomic<Block *> layer{nullptr};  // dernier overdub, séparé pour undo / redo
+    std::atomic<bool> layerOn{false};
+    std::atomic<int> len{0};              // 0 tant que le premier enregistrement est ouvert
+    std::atomic<int64_t> originT{0};      // position du transport de l'index 0
+    std::atomic<int64_t> recTo{INT64_MAX};
+    std::atomic<float> volume{0.8f};
+    std::atomic<float> pan{0.f};          // -1 gauche … 1 droite
+    std::atomic<bool> reverse{false};
+    std::atomic<float> peak{0.f};
+    std::atomic<bool> needsTrim{false};
+
+    // fil audio uniquement
+    float gainL = 0, gainR = 0;
+    bool recActive = false;
+    int64_t recFrom = 0;
+    int recComp = 0;
+    bool guided = false;
+    bool stopAfterRec = false;
+    bool dubActive = false;
+    int64_t dubFrom = 0, dubTo = INT64_MAX;
+    int dubComp = 0;
+};
+
+/** Effets appliqués au mix stéréo des boucles (pas au métronome). */
+class MasterFx {
+public:
+    explicit MasterFx(int sampleRate);
+    void process(float *l, float *r, int n, double beatLen);
+
+    std::atomic<bool> filterOn{false};
+    std::atomic<float> filterAmt{0.4f};
+    std::atomic<bool> delayOn{false};
+    std::atomic<float> delayAmt{0.4f};
+    std::atomic<bool> lofiOn{false};
+    std::atomic<float> lofiAmt{0.5f};
+
+private:
+    struct Chan {
+        float ic1 = 0, ic2 = 0;
+        std::vector<float> dline;
+        int dpos = 0, dtail = 0;
+        float hold = 0;
+        int holdCount = 0;
+    };
+    void processChan(Chan &c, float *buf, int n, double beatLen);
+    int sr_;
+    Chan left_, right_;
+};
+
+/** Gains gauche / droite à puissance constante, unitaires au centre. */
+void panGains(float pan, float &l, float &r);
+
+class LoopEngine {
+public:
+    LoopEngine(int sampleRate, int trackCount);
+    ~LoopEngine();
+
+    // ---- fil audio ----
+    /** in : n frames mono (peut être nullptr) ; out : n frames stéréo entrelacées. */
+    void process(const float *in, float *out, int n);
+
+    // ---- application ----
+    /** Bouton principal : REC → PLAY → OVERDUB → PLAY… Renvoie false si mémoire insuffisante. */
+    bool pressMain(int i);
+    void pressStop(int i);
+    void clear(int i);
+    void undoRedo(int i);
+    void toggleReverse(int i);
+    void allStartStop();
+    void clearAll();
+    bool anyActive() const;
+    /** Mesure la latence aller-retour haut-parleur → micro. Uniquement à l'arrêt. */
+    bool calibrate();
+    void resetCalState();
+    /** À appeler périodiquement : réduit les tampons surdimensionnés et libère la mémoire retirée. */
+    void maintenance();
+    /** Copie la piste (overdub actif fusionné). Renvoie false si elle est vide ou en cours d'enregistrement. */
+    bool snapshot(int i, std::vector<float> &out);
+    /** Chargement d'une session : loadTrack() pour chaque piste, puis loadCommit(). */
+    bool loadTrack(int i, const float *data, int len, int64_t originT, float volume, float pan, bool reverse);
+    void loadCommit(int measureLen, int loopLen, float bpm, int beats);
+
+    int sampleRate() const { return sr_; }
+    int trackCount() const { return trackCount_; }
+    int maxFrames() const { return sr_ * kMaxSeconds; }
+    int measureLen() const;
+    /** Position du transport, négative pendant le décompte. */
+    int64_t transport() const { return now.load() - tStart.load(); }
+
+    Track tracks[kMaxTracks];
+    MasterFx fx;
+
+    std::atomic<int64_t> now{0};
+    std::atomic<bool> running{false};
+    std::atomic<int64_t> tStart{0};
+
+    std::atomic<float> bpm{120.f};
+    std::atomic<int> beats{4};
+    std::atomic<bool> locked{false};
+    std::atomic<int> loopLen{0};
+
+    std::atomic<bool> clickOn{false};
+    std::atomic<float> clickVolume{0.6f};
+    std::atomic<bool> countIn{false};
+    std::atomic<Quantize> quantize{Quantize::Measure};
+    std::atomic<bool> monitor{false};
+    std::atomic<int> latencyFrames{0};
+
+    std::atomic<float> inputPeak{0.f};
+    std::atomic<float> outputPeak{0.f};
+    std::atomic<CalState> calState{CalState::Idle};
+
+private:
+    enum class CmdType {
+        StartRec, CloseRec, StartDub, EndDub, Play, Stop, Clear, UndoRedo,
+        StopAll, StartAll, SwapBase, Load, Calibrate
+    };
+    struct LoadData {
+        Block *buf[kMaxTracks] = {};
+        int len[kMaxTracks] = {};
+        int64_t originT[kMaxTracks] = {};
+        float volume[kMaxTracks] = {};
+        float pan[kMaxTracks] = {};
+        bool reverse[kMaxTracks] = {};
+        int measureLen = 0, loopLen = 0, beats = 4;
+        float bpm = 120;
+    };
+    struct Cmd {
+        CmdType type;
+        int track = 0;
+        int64_t t = 0;
+        Block *a = nullptr;
+        Block *b = nullptr;
+        int len = 0;
+        LoadData *load = nullptr;
+    };
+    struct Garbage {
+        Block *block = nullptr;
+        LoadData *load = nullptr;
+    };
+
+    /** File à un producteur (protégé par apiMutex_) et un consommateur. */
+    template <typename T, int N>
+    struct Ring {
+        T items[N];
+        std::atomic<unsigned> head{0}, tail{0};
+        bool push(const T &v) {
+            unsigned h = head.load(std::memory_order_relaxed);
+            if (h - tail.load(std::memory_order_acquire) >= (unsigned) N) return false;
+            items[h % N] = v;
+            head.store(h + 1, std::memory_order_release);
+            return true;
+        }
+        bool pop(T &v) {
+            unsigned t = tail.load(std::memory_order_relaxed);
+            if (t == head.load(std::memory_order_acquire)) return false;
+            v = items[t % N];
+            tail.store(t + 1, std::memory_order_release);
+            return true;
+        }
+    };
+
+    bool post(const Cmd &c);  // libère les tampons de la commande si la file est pleine
+    static void freeLoad(LoadData *d);
+    void discard(Block *b);   // fil audio : remet un tampon à l'application pour libération
+
+    void processChunk(const float *in, float *out, int n);
+    void drainCommands();
+    void mixTrack(Track &tr, int64_t tau0, int n);
+    void capture(Track &tr, const float *in, int64_t tau0, int n);
+    void fadeEdges(float *buf, int len);
+    void updateStates(int64_t tauEnd);
+    void addClick(int64_t tau0, int n);
+    void startRec(Track &tr, int64_t t, Block *buf);
+    void closeRec(Track &tr, int64_t t);
+    void play(Track &tr, int64_t t);
+    void stop(Track &tr, int64_t t);
+    void clearTrack(Track &tr);
+    void processCalibration(const float *in, float *out, int n);
+    int analyzeCalibration(const float *buf);
+
+    const int sr_;
+    const int trackCount_;
+    std::atomic<int> lockedMeasureLen_{0};
+
+    std::mutex apiMutex_;
+    Ring<Cmd, 256> commands_;
+    Ring<Garbage, 256> garbage_;
+    LoadData *staging_ = nullptr;  // protégé par apiMutex_
+
+    static constexpr int kChunk = 2048;
+    float mixL_[kChunk];
+    float mixR_[kChunk];
+    float zeros_[kChunk] = {};
+    float rampCoef_;
+    int fadeLen_;
+
+    Block *cal_ = nullptr;
+    int calPos_ = 0;
+    int calPeriod_;
+};
+
+}  // namespace loop

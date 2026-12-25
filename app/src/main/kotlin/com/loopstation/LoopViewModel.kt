@@ -19,8 +19,8 @@ import kotlinx.coroutines.withContext
 
 class LoopViewModel(app: Application) : AndroidViewModel(app) {
 
-    val engine = LoopEngine(AudioIo.nativeSampleRate(app))
-    val io = AudioIo(app, engine)
+    val engine = LoopEngine.get(AudioIo.nativeSampleRate(app))
+    val io = AudioIo(engine)
     private val storage = Storage(app)
     private val prefs = app.getSharedPreferences("loopstation", Context.MODE_PRIVATE)
 
@@ -43,7 +43,8 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.Default) {
             while (true) {
                 delay(500)
-                try { engine.maintenance() } catch (_: OutOfMemoryError) {}
+                engine.maintenance()
+                io.restartIfNeeded()
             }
         }
     }

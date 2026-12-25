@@ -248,7 +248,7 @@ private fun TrackStrip(vm: LoopViewModel, tr: Track, tick: State<Long>, modifier
             fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         Text(time, color = TextDim, fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
 
-        val hasLayer = tr.layer != null
+        val hasLayer = tr.hasLayer
         Chip(if (hasLayer && !tr.layerOn) "REDO" else "UNDO", false, Modifier.fillMaxWidth(), enabled = hasLayer) {
             engine.undoRedo(tr.index)
         }

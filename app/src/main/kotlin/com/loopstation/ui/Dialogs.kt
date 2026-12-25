@@ -69,6 +69,9 @@ fun SettingsDialog(vm: LoopViewModel, tick: State<Long>, onClose: () -> Unit) {
                 )
                 if (cal == CalState.OK) LaunchedEffect(engine.latencyFrames) { vm.saveLatency() }
 
+                val info = vm.io.info
+                if (info.isNotEmpty()) Text("Moteur natif : $info", fontSize = 11.sp, color = TextDim)
+
                 Text("Volume du clic", fontWeight = FontWeight.SemiBold, color = TextHi)
                 Slider(value = engine.clickVolume, onValueChange = { engine.clickVolume = it })
 

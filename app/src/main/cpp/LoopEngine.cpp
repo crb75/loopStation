@@ -1,0 +1,921 @@
+#include "LoopEngine.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <new>
+
+namespace loop {
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kSqrt2 = 1.4142135623730951;
+
+inline int64_t floorMod(int64_t a, int64_t b) {
+    int64_t m = a % b;
+    return m < 0 ? m + b : m;
+}
+
+inline float softClip(float x) {
+    float a = std::fabs(x);
+    if (a <= 0.7f) return x;
+    float y = 0.7f + 0.3f * std::tanh((a - 0.7f) / 0.3f);
+    return x < 0 ? -y : y;
+}
+
+inline bool isActive(TrackState s) {
+    return s == TrackState::Recording || s == TrackState::Playing || s == TrackState::Overdubbing;
+}
+
+}  // namespace
+
+Block *Block::make(int size) {
+    auto *b = new (std::nothrow) Block();
+    if (!b) return nullptr;
+    b->data = new (std::nothrow) float[size]();
+    if (!b->data) {
+        delete b;
+        return nullptr;
+    }
+    b->size = size;
+    return b;
+}
+
+void Block::free(Block *b) {
+    if (!b) return;
+    delete[] b->data;
+    delete b;
+}
+
+void panGains(float pan, float &l, float &r) {
+    double a = (std::clamp(pan, -1.f, 1.f) + 1.0) * (kPi / 4);
+    l = (float) (kSqrt2 * std::cos(a));
+    r = (float) (kSqrt2 * std::sin(a));
+}
+
+// ---------------------------------------------------------------------------- effets
+
+MasterFx::MasterFx(int sampleRate) : sr_(sampleRate) {
+    left_.dline.assign(sampleRate * 2, 0.f);
+    right_.dline.assign(sampleRate * 2, 0.f);
+}
+
+void MasterFx::process(float *l, float *r, int n, double beatLen) {
+    processChan(left_, l, n, beatLen);
+    processChan(right_, r, n, beatLen);
+}
+
+void MasterFx::processChan(Chan &c, float *buf, int n, double beatLen) {
+    if (lofiOn.load(std::memory_order_relaxed)) {
+        float amt = lofiAmt.load(std::memory_order_relaxed);
+        int step = 1 + (int) (amt * 20);
+        float levels = (float) std::pow(2.0, 12.0 - 8.0 * amt);
+        for (int i = 0; i < n; i++) {
+            if (c.holdCount <= 0) {
+                c.hold = std::round(buf[i] * levels) / levels;
+                c.holdCount = step;
+            }
+            c.holdCount--;
+            buf[i] = c.hold;
+        }
+    }
+    if (filterOn.load(std::memory_order_relaxed)) {
+        double fc = std::min(150.0 * std::pow(100.0, (double) filterAmt.load(std::memory_order_relaxed)), sr_ * 0.45);
+        float g = (float) std::tan(kPi * fc / sr_);
+        float k = 0.6f;
+        float a1 = 1.f / (1.f + g * (g + k));
+        float a2 = g * a1;
+        float a3 = g * a2;
+        float ic1 = c.ic1, ic2 = c.ic2;
+        for (int i = 0; i < n; i++) {
+            float v3 = buf[i] - ic2;
+            float v1 = a1 * ic1 + a2 * v3;
+            float v2 = ic2 + a2 * ic1 + a3 * v3;
+            ic1 = 2 * v1 - ic1;
+            ic2 = 2 * v2 - ic2;
+            buf[i] = v2;
+        }
+        c.ic1 = ic1;
+        c.ic2 = ic2;
+    } else {
+        c.ic1 = c.ic2 = 0;
+    }
+    bool on = delayOn.load(std::memory_order_relaxed);
+    int size = (int) c.dline.size();
+    if (on) c.dtail = size * 4;
+    if (on || c.dtail > 0) {
+        float amt = delayAmt.load(std::memory_order_relaxed);
+        int time = std::clamp((int) (beatLen > 0 ? 0.75 * beatLen : 0.375 * sr_), sr_ / 50, size - 1);
+        float fb = 0.25f + 0.55f * amt;
+        float wet = 0.25f + 0.5f * amt;
+        float *d = c.dline.data();
+        int pos = c.dpos;
+        for (int i = 0; i < n; i++) {
+            int r = pos - time;
+            if (r < 0) r += size;
+            float delayed = d[r];
+            d[pos] = (on ? buf[i] : 0.f) + delayed * fb;
+            buf[i] += delayed * wet;
+            if (++pos >= size) pos = 0;
+        }
+        c.dpos = pos;
+        if (!on) c.dtail -= n;
+    }
+}
+
+// ---------------------------------------------------------------------------- moteur
+
+LoopEngine::LoopEngine(int sampleRate, int trackCount)
+        : fx(sampleRate), sr_(sampleRate), trackCount_(std::clamp(trackCount, 1, kMaxTracks)) {
+    latencyFrames = sampleRate / 10;
+    rampCoef_ = (float) (1.0 - std::exp(-1.0 / (0.004 * sampleRate)));
+    fadeLen_ = (int) (sampleRate * 0.004);
+    calPeriod_ = (int) (sampleRate * 0.4);
+}
+
+LoopEngine::~LoopEngine() {
+    Cmd c;
+    while (commands_.pop(c)) {
+        if (c.type != CmdType::SwapBase) Block::free(c.a);
+        Block::free(c.b);
+        freeLoad(c.load);
+    }
+    Garbage g;
+    while (garbage_.pop(g)) {
+        Block::free(g.block);
+        freeLoad(g.load);
+    }
+    for (auto &tr : tracks) {
+        Block::free(tr.buf.load());
+        Block::free(tr.layer.load());
+    }
+    Block::free(cal_);
+    freeLoad(staging_);
+}
+
+void LoopEngine::freeLoad(LoadData *d) {
+    if (!d) return;
+    for (auto *b : d->buf) Block::free(b);
+    delete d;
+}
+
+int LoopEngine::measureLen() const {
+    if (locked.load()) return lockedMeasureLen_.load();
+    return (int) std::lround(60.0 * sr_ / bpm.load() * beats.load());
+}
+
+bool LoopEngine::anyActive() const {
+    for (int i = 0; i < trackCount_; i++) if (isActive(tracks[i].state.load())) return true;
+    return false;
+}
+
+// ---------------------------------------------------------------------------- API application
+
+bool LoopEngine::post(const Cmd &c) {
+    if (commands_.push(c)) return true;
+    // file pleine (le fil audio ne tourne pas) : la commande est abandonnée
+    if (c.type == CmdType::SwapBase) {
+        Block::free(c.b);  // c.a est le tampon courant de la piste : on n'y touche pas
+    } else {
+        Block::free(c.a);
+        Block::free(c.b);
+    }
+    freeLoad(c.load);
+    return false;
+}
+
+bool LoopEngine::pressMain(int i) {
+    if (i < 0 || i >= trackCount_) return true;
+    std::lock_guard<std::mutex> lock(apiMutex_);
+    Track &tr = tracks[i];
+    Cmd c{};
+    c.track = i;
+    c.t = now.load();
+    switch (tr.state.load()) {
+        case TrackState::Empty: {
+            Block *b = Block::make(maxFrames());
+            if (!b) return false;
+            c.type = CmdType::StartRec;
+            c.a = b;
+            break;
+        }
+        case TrackState::Recording:
+            c.type = CmdType::CloseRec;
+            break;
+        case TrackState::Playing: {
+            int len = tr.len.load();
+            Block *base = tr.buf.load();
+            Block *lay = tr.layer.load();
+            if (!base || len <= 0 || base->size < len) return true;
+            // l'overdub précédent est fusionné dans une nouvelle base ; nullptr = garder la base actuelle
+            Block *merged = nullptr;
+            if (lay && tr.layerOn.load() && lay->size >= len) {
+                merged = Block::make(len);
+                if (!merged) return false;
+                for (int k = 0; k < len; k++) merged->data[k] = base->data[k] + lay->data[k];
+            }
+            Block *fresh = Block::make(len);
+            if (!fresh) {
+                Block::free(merged);
+                return false;
+            }
+            c.type = CmdType::StartDub;
+            c.a = merged;
+            c.b = fresh;
+            c.len = len;
+            break;
+        }
+        case TrackState::Overdubbing:
+            c.type = CmdType::EndDub;
+            break;
+        case TrackState::Stopped:
+            c.type = CmdType::Play;
+            break;
+    }
+    post(c);
+    return true;
+}
+
+void LoopEngine::pressStop(int i) {
+    if (i < 0 || i >= trackCount_) return;
+    std::lock_guard<std::mutex> lock(apiMutex_);
+    Cmd c{};
+    c.type = CmdType::Stop;
+    c.track = i;
+    c.t = now.load();
+    post(c);
+}
+
+void LoopEngine::clear(int i) {
+    if (i < 0 || i >= trackCount_) return;
+    std::lock_guard<std::mutex> lock(apiMutex_);
+    Cmd c{};
+    c.type = CmdType::Clear;
+    c.track = i;
+    post(c);
+}
+
+void LoopEngine::undoRedo(int i) {
+    if (i < 0 || i >= trackCount_) return;
+    std::lock_guard<std::mutex> lock(apiMutex_);
+    Cmd c{};
+    c.type = CmdType::UndoRedo;
+    c.track = i;
+    c.t = now.load();
+    post(c);
+}
+
+void LoopEngine::toggleReverse(int i) {
+    if (i < 0 || i >= trackCount_) return;
+    Track &tr = tracks[i];
+    if (tr.len.load() > 0 && tr.state.load() != TrackState::Recording) tr.reverse = !tr.reverse.load();
+}
+
+void LoopEngine::allStartStop() {
+    std::lock_guard<std::mutex> lock(apiMutex_);
+    Cmd c{};
+    c.type = anyActive() ? CmdType::StopAll : CmdType::StartAll;
+    c.t = now.load();
+    post(c);
+}
+
+void LoopEngine::clearAll() {
+    std::lock_guard<std::mutex> lock(apiMutex_);
+    for (int i = 0; i < trackCount_; i++) {
+        Cmd c{};
+        c.type = CmdType::Clear;
+        c.track = i;
+        post(c);
+    }
+}
+
+bool LoopEngine::calibrate() {
+    std::lock_guard<std::mutex> lock(apiMutex_);
+    if (running.load() || calState.load() == CalState::Running) return false;
+    Block *b = Block::make(calPeriod_ * kCalClicks);
+    if (!b) return false;
+    calState = CalState::Running;
+    Cmd c{};
+    c.type = CmdType::Calibrate;
+    c.a = b;
+    if (!post(c)) {
+        calState = CalState::Failed;
+        return false;
+    }
+    return true;
+}
+
+void LoopEngine::resetCalState() {
+    if (calState.load() != CalState::Running) calState = CalState::Idle;
+}
+
+void LoopEngine::maintenance() {
+    std::lock_guard<std::mutex> lock(apiMutex_);
+    Garbage g;
+    while (garbage_.pop(g)) {
+        Block::free(g.block);
+        freeLoad(g.load);
+    }
+    for (int i = 0; i < trackCount_; i++) {
+        Track &tr = tracks[i];
+        if (!tr.needsTrim.exchange(false)) continue;
+        Block *buf = tr.buf.load();
+        int len = tr.len.load();
+        if (!buf || len <= 0 || len >= buf->size) continue;
+        Block *small = Block::make(len);
+        if (!small) continue;
+        std::memcpy(small->data, buf->data, sizeof(float) * len);
+        Cmd c{};
+        c.type = CmdType::SwapBase;
+        c.track = i;
+        c.a = buf;
+        c.b = small;
+        post(c);
+    }
+}
+
+bool LoopEngine::snapshot(int i, std::vector<float> &out) {
+    if (i < 0 || i >= trackCount_) return false;
+    std::lock_guard<std::mutex> lock(apiMutex_);
+    Track &tr = tracks[i];
+    int len = tr.len.load();
+    Block *buf = tr.buf.load();
+    if (!buf || len <= 0 || buf->size < len || tr.state.load() == TrackState::Recording) return false;
+    Block *lay = tr.layerOn.load() ? tr.layer.load() : nullptr;
+    out.resize(len);
+    for (int k = 0; k < len; k++) {
+        out[k] = buf->data[k] + (lay && k < lay->size ? lay->data[k] : 0.f);
+    }
+    return true;
+}
+
+bool LoopEngine::loadTrack(int i, const float *data, int len, int64_t originT, float volume, float pan, bool reverse) {
+    if (i < 0 || i >= trackCount_ || len <= 0) return false;
+    std::lock_guard<std::mutex> lock(apiMutex_);
+    if (!staging_) staging_ = new (std::nothrow) LoadData();
+    if (!staging_) return false;
+    Block *b = Block::make(len);
+    if (!b) return false;
+    std::memcpy(b->data, data, sizeof(float) * len);
+    Block::free(staging_->buf[i]);
+    staging_->buf[i] = b;
+    staging_->len[i] = len;
+    staging_->originT[i] = originT;
+    staging_->volume[i] = volume;
+    staging_->pan[i] = pan;
+    staging_->reverse[i] = reverse;
+    return true;
+}
+
+void LoopEngine::loadCommit(int measureLen, int loopLen, float bpmValue, int beatsValue) {
+    std::lock_guard<std::mutex> lock(apiMutex_);
+    if (!staging_) return;
+    staging_->measureLen = measureLen;
+    staging_->loopLen = loopLen;
+    staging_->bpm = bpmValue;
+    staging_->beats = beatsValue;
+    Cmd c{};
+    c.type = CmdType::Load;
+    c.load = staging_;
+    staging_ = nullptr;
+    post(c);
+}
+
+// ---------------------------------------------------------------------------- fil audio
+
+void LoopEngine::discard(Block *b) {
+    if (!b) return;
+    Garbage g;
+    g.block = b;
+    garbage_.push(g);  // si la file est pleine, le tampon est perdu plutôt que libéré ici
+}
+
+void LoopEngine::process(const float *in, float *out, int n) {
+    while (n > 0) {
+        int m = std::min(n, kChunk);
+        processChunk(in ? in : zeros_, out, m);
+        if (in) in += m;
+        out += 2 * m;
+        n -= m;
+    }
+}
+
+void LoopEngine::processChunk(const float *in, float *out, int n) {
+    drainCommands();
+
+    float inPk = 0;
+    for (int i = 0; i < n; i++) inPk = std::max(inPk, std::fabs(in[i]));
+    inputPeak = std::max(inPk, inputPeak.load(std::memory_order_relaxed) * 0.9f);
+
+    int64_t nowV = now.load(std::memory_order_relaxed);
+    if (cal_) {
+        processCalibration(in, out, n);
+        now.store(nowV + n);
+        return;
+    }
+
+    std::memset(mixL_, 0, sizeof(float) * n);
+    std::memset(mixR_, 0, sizeof(float) * n);
+    bool wasRunning = running.load();
+    int64_t tau0 = nowV - tStart.load();
+    if (wasRunning) {
+        for (int i = 0; i < trackCount_; i++) mixTrack(tracks[i], tau0, n);
+        for (int i = 0; i < trackCount_; i++) capture(tracks[i], in, tau0, n);
+    } else {
+        for (int i = 0; i < trackCount_; i++) {
+            tracks[i].peak = tracks[i].peak.load(std::memory_order_relaxed) * 0.9f;
+        }
+    }
+
+    fx.process(mixL_, mixR_, n, locked.load() ? (double) lockedMeasureLen_.load() / beats.load() : 0.0);
+
+    if (wasRunning) addClick(tau0, n);
+    if (monitor.load(std::memory_order_relaxed)) {
+        for (int i = 0; i < n; i++) {
+            mixL_[i] += in[i];
+            mixR_[i] += in[i];
+        }
+    }
+
+    float outPk = 0;
+    for (int i = 0; i < n; i++) {
+        float l = softClip(mixL_[i]);
+        float r = softClip(mixR_[i]);
+        out[2 * i] = l;
+        out[2 * i + 1] = r;
+        outPk = std::max(outPk, std::max(std::fabs(l), std::fabs(r)));
+    }
+    outputPeak = std::max(outPk, outputPeak.load(std::memory_order_relaxed) * 0.9f);
+
+    if (wasRunning) updateStates(tau0 + n);
+    now.store(nowV + n);
+}
+
+void LoopEngine::mixTrack(Track &tr, int64_t tau0, int n) {
+    Block *base = tr.buf.load(std::memory_order_relaxed);
+    int len = tr.len.load(std::memory_order_relaxed);
+    if (!base || len <= 0 || base->size < len) {
+        tr.peak = tr.peak.load(std::memory_order_relaxed) * 0.9f;
+        return;
+    }
+    TrackState st = tr.state.load(std::memory_order_relaxed);
+    Block *layBlock = tr.layerOn.load(std::memory_order_relaxed) ? tr.layer.load(std::memory_order_relaxed) : nullptr;
+    const float *buf = base->data;
+    const float *layer = (layBlock && layBlock->size >= len) ? layBlock->data : nullptr;
+    bool rev = tr.reverse.load(std::memory_order_relaxed);
+    float panL, panR;
+    panGains(tr.pan.load(std::memory_order_relaxed), panL, panR);
+    float vol = tr.volume.load(std::memory_order_relaxed);
+    float volL = vol * panL, volR = vol * panR;
+    int64_t recTo = tr.recTo.load(std::memory_order_relaxed);
+    bool playing = st == TrackState::Playing || st == TrackState::Overdubbing;
+    bool pending = st == TrackState::Recording && !tr.stopAfterRec;
+    int idx = (int) floorMod(tau0 - tr.originT.load(std::memory_order_relaxed), len);
+    float gl = tr.gainL, gr = tr.gainR;
+    float pk = 0;
+    for (int i = 0; i < n; i++) {
+        bool audible = playing || (pending && tau0 + i >= recTo);
+        gl += ((audible ? volL : 0.f) - gl) * rampCoef_;
+        gr += ((audible ? volR : 0.f) - gr) * rampCoef_;
+        if (gl > 1e-5f || gr > 1e-5f) {
+            int j = rev ? len - 1 - idx : idx;
+            float s = buf[j];
+            if (layer) s += layer[j];
+            mixL_[i] += s * gl;
+            mixR_[i] += s * gr;
+            float a = std::fabs(s) * std::max(gl, gr);
+            if (a > pk) pk = a;
+        }
+        if (++idx >= len) idx = 0;
+    }
+    tr.gainL = gl;
+    tr.gainR = gr;
+    tr.peak = std::max(pk, tr.peak.load(std::memory_order_relaxed) * 0.9f);
+}
+
+void LoopEngine::capture(Track &tr, const float *in, int64_t tau0, int n) {
+    if (tr.recActive) {
+        Block *base = tr.buf.load(std::memory_order_relaxed);
+        if (!base) {
+            tr.recActive = false;
+        } else {
+            int64_t start = tau0 - tr.recComp;
+            int64_t recTo = tr.recTo.load(std::memory_order_relaxed);
+            int from = (int) std::clamp<int64_t>(tr.recFrom - start, 0, n);
+            int to = (int) std::clamp<int64_t>(recTo == INT64_MAX ? n : recTo - start, 0, n);
+            int64_t origin = tr.originT.load(std::memory_order_relaxed);
+            for (int i = from; i < to; i++) {
+                int64_t k = start + i - origin;
+                if (k >= 0 && k < base->size) base->data[k] = in[i];
+            }
+            if (recTo != INT64_MAX && start + n >= recTo) {
+                tr.recActive = false;
+                int len = tr.len.load(std::memory_order_relaxed);
+                fadeEdges(base->data, len);
+                tr.needsTrim = base->size > len;
+            } else if (recTo == INT64_MAX && tau0 + n - origin >= base->size - n) {
+                closeRec(tr, now.load(std::memory_order_relaxed) + n);  // durée maximale atteinte
+            }
+        }
+    }
+    if (tr.dubActive) {
+        Block *layBlock = tr.layer.load(std::memory_order_relaxed);
+        int len = tr.len.load(std::memory_order_relaxed);
+        if (!layBlock || len <= 0 || layBlock->size < len) {
+            tr.dubActive = false;
+        } else {
+            float *layer = layBlock->data;
+            int64_t start = tau0 - tr.dubComp;
+            int64_t dubFrom = tr.dubFrom, dubTo = tr.dubTo;
+            int from = (int) std::clamp<int64_t>(dubFrom - start, 0, n);
+            int to = (int) std::clamp<int64_t>(dubTo == INT64_MAX ? n : dubTo - start, 0, n);
+            bool rev = tr.reverse.load(std::memory_order_relaxed);
+            if (from < to) {
+                int idx = (int) floorMod(start + from - tr.originT.load(std::memory_order_relaxed), len);
+                for (int i = from; i < to; i++) {
+                    int64_t tp = start + i;
+                    int64_t a = tp - dubFrom + 1;
+                    int64_t b = dubTo == INT64_MAX ? INT64_MAX : dubTo - tp;
+                    float w = (a < fadeLen_ || b < fadeLen_) ? (float) std::min(a, b) / fadeLen_ : 1.f;
+                    layer[rev ? len - 1 - idx : idx] += in[i] * w;
+                    if (++idx >= len) idx = 0;
+                }
+            }
+            if (dubTo != INT64_MAX && start + n >= dubTo) tr.dubActive = false;
+        }
+    }
+}
+
+/** Court fondu aux extrémités pour éviter le clic au point de bouclage. */
+void LoopEngine::fadeEdges(float *buf, int len) {
+    int f = std::min(fadeLen_, len / 2);
+    for (int i = 0; i < f; i++) {
+        float w = (float) i / f;
+        buf[i] *= w;
+        buf[len - 1 - i] *= w;
+    }
+}
+
+void LoopEngine::updateStates(int64_t tauEnd) {
+    bool keep = false;
+    for (int i = 0; i < trackCount_; i++) {
+        Track &tr = tracks[i];
+        if (tr.state.load(std::memory_order_relaxed) == TrackState::Recording && tr.len.load() > 0 &&
+            tauEnd >= tr.recTo.load()) {
+            tr.state = tr.stopAfterRec ? TrackState::Stopped : TrackState::Playing;
+            tr.stopAfterRec = false;
+        }
+        if (isActive(tr.state.load(std::memory_order_relaxed)) || tr.recActive || tr.dubActive ||
+            tr.gainL > 1e-4f || tr.gainR > 1e-4f) {
+            keep = true;
+        }
+    }
+    if (!keep) running = false;
+}
+
+void LoopEngine::addClick(int64_t tau0, int n) {
+    bool on = clickOn.load(std::memory_order_relaxed);
+    if (!on && tau0 >= 0) return;
+    int b = beats.load(std::memory_order_relaxed);
+    double beatLen = (double) measureLen() / b;
+    if (beatLen < 1.0) return;
+    double clickDur = sr_ * 0.03;
+    float vol = clickVolume.load(std::memory_order_relaxed);
+    for (int i = 0; i < n; i++) {
+        int64_t tau = tau0 + i;
+        if (!on && tau >= 0) break;
+        double beat = std::floor(tau / beatLen);
+        double off = tau - beat * beatLen;
+        if (off < clickDur) {
+            bool accent = floorMod((int64_t) beat, b) == 0;
+            double f = accent ? 1760.0 : 1175.0;
+            double env = std::exp(-off / (sr_ * 0.006));
+            auto c = (float) (std::sin(2 * kPi * f * off / sr_) * env * vol * (accent ? 1.0 : 0.7));
+            mixL_[i] += c;
+            mixR_[i] += c;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------- commandes (fil audio)
+
+void LoopEngine::drainCommands() {
+    Cmd c;
+    while (commands_.pop(c)) {
+        Track &tr = tracks[c.track];
+        switch (c.type) {
+            case CmdType::StartRec:
+                startRec(tr, c.t, c.a);
+                break;
+            case CmdType::CloseRec:
+                if (tr.state.load() == TrackState::Recording && tr.len.load() == 0) closeRec(tr, c.t);
+                break;
+            case CmdType::StartDub: {
+                if (tr.state.load() == TrackState::Playing && tr.len.load() == c.len && running.load()) {
+                    if (c.a) discard(tr.buf.exchange(c.a));
+                    discard(tr.layer.load());
+                    tr.layer = c.b;
+                    tr.layerOn = true;
+                    tr.needsTrim = false;
+                    tr.dubActive = true;
+                    tr.dubFrom = c.t - tStart.load();
+                    tr.dubTo = INT64_MAX;
+                    tr.dubComp = latencyFrames.load();
+                    tr.state = TrackState::Overdubbing;
+                } else {
+                    discard(c.a);
+                    discard(c.b);
+                }
+                break;
+            }
+            case CmdType::EndDub:
+                if (tr.state.load() == TrackState::Overdubbing) {
+                    tr.dubTo = c.t - tStart.load();
+                    tr.state = TrackState::Playing;
+                }
+                break;
+            case CmdType::Play:
+                play(tr, c.t);
+                break;
+            case CmdType::Stop:
+                stop(tr, c.t);
+                break;
+            case CmdType::Clear:
+                clearTrack(tr);
+                break;
+            case CmdType::UndoRedo:
+                if (tr.layer.load()) {
+                    if (tr.state.load() == TrackState::Overdubbing) {
+                        tr.dubTo = c.t - tStart.load();
+                        tr.state = TrackState::Playing;
+                        tr.layerOn = false;
+                    } else {
+                        tr.layerOn = !tr.layerOn.load();
+                    }
+                }
+                break;
+            case CmdType::StopAll:
+                for (int i = 0; i < trackCount_; i++) stop(tracks[i], c.t);
+                break;
+            case CmdType::StartAll:
+                for (int i = 0; i < trackCount_; i++) play(tracks[i], c.t);
+                break;
+            case CmdType::SwapBase:
+                if (tr.buf.load() == c.a && !tr.recActive) {
+                    tr.buf = c.b;
+                    discard(c.a);
+                } else {
+                    discard(c.b);
+                }
+                break;
+            case CmdType::Load: {
+                running = false;
+                for (int i = 0; i < trackCount_; i++) clearTrack(tracks[i]);
+                LoadData *d = c.load;
+                bool any = false;
+                for (int i = 0; i < trackCount_; i++) {
+                    if (!d->buf[i]) continue;
+                    Track &t = tracks[i];
+                    t.buf = d->buf[i];
+                    d->buf[i] = nullptr;
+                    t.len = d->len[i];
+                    t.originT = d->originT[i];
+                    t.volume = d->volume[i];
+                    t.pan = d->pan[i];
+                    t.reverse = d->reverse[i];
+                    t.state = TrackState::Stopped;
+                    any = true;
+                }
+                if (any) {
+                    beats = d->beats;
+                    bpm = d->bpm;
+                    lockedMeasureLen_ = d->measureLen;
+                    loopLen = d->loopLen;
+                    locked = true;
+                }
+                Garbage g;
+                g.load = d;
+                garbage_.push(g);
+                break;
+            }
+            case CmdType::Calibrate:
+                if (!running.load() && !cal_) {
+                    cal_ = c.a;
+                    calPos_ = 0;
+                } else {
+                    discard(c.a);
+                    calState = CalState::Failed;
+                }
+                break;
+        }
+    }
+}
+
+void LoopEngine::startRec(Track &tr, int64_t t, Block *buf) {
+    if (tr.state.load() != TrackState::Empty) {
+        discard(buf);
+        return;
+    }
+    int lat = latencyFrames.load();
+    if (!running.load()) {
+        running = true;
+        if (countIn.load()) {
+            // une mesure de décompte, l'enregistrement démarre au transport 0
+            tStart = t + measureLen();
+            tr.guided = true;
+            tr.recComp = lat;
+        } else {
+            tStart = t;
+            tr.guided = clickOn.load();
+            // sans repère sonore, la référence est l'appui lui-même : seule la latence d'entrée compte
+            tr.recComp = clickOn.load() ? lat : lat / 2;
+        }
+        tr.originT = 0;
+    } else {
+        tr.originT = t - tStart.load();
+        tr.guided = true;
+        tr.recComp = lat;
+    }
+    tr.buf = buf;
+    tr.layer = nullptr;
+    tr.layerOn = false;
+    tr.len = 0;
+    tr.reverse = false;
+    tr.gainL = tr.gainR = 0;
+    tr.needsTrim = false;
+    tr.stopAfterRec = false;
+    tr.dubActive = false;
+    tr.recFrom = tr.originT.load();
+    tr.recTo = INT64_MAX;
+    tr.recActive = true;
+    tr.state = TrackState::Recording;
+}
+
+/** Fixe la longueur de la boucle à la fin du premier enregistrement d'une piste. */
+void LoopEngine::closeRec(Track &tr, int64_t t) {
+    Block *base = tr.buf.load();
+    if (!base) return;
+    int64_t tau = t - tStart.load();
+    int64_t origin = tr.originT.load();
+    if (tau <= origin) {  // encore dans le décompte : on annule
+        clearTrack(tr);
+        return;
+    }
+    int64_t dur = tau - origin;
+    int64_t maxLen = base->size;
+    int64_t minLen = sr_ / 10;
+    int64_t len;
+    if (!locked.load()) {
+        int b = beats.load();
+        if (tr.guided) {
+            int64_t q = measureLen();
+            int64_t k = std::max<int64_t>(1, std::llround((double) dur / q));
+            while (k > 1 && k * q > maxLen) k--;
+            len = std::min(k * q, maxLen);
+            lockedMeasureLen_ = (int) q;
+        } else {
+            len = std::clamp(dur, minLen, maxLen);
+            // tempo déduit de la boucle : on cherche un tempo plausible (70–140 BPM)
+            double meas = (double) len;
+            int shift = 0;  // boucle = 2^shift mesures
+            while (60.0 * sr_ * b / meas < 70) { meas /= 2; shift++; }
+            while (60.0 * sr_ * b / meas >= 140) { meas *= 2; shift--; }
+            if (shift > 0) {
+                int64_t m = len >> shift;
+                len = m << shift;  // mesure entière, pour éviter toute dérive
+                lockedMeasureLen_ = (int) m;
+            } else {
+                lockedMeasureLen_ = (int) std::min<int64_t>(len << -shift, INT32_MAX);
+            }
+        }
+        bpm = (float) (60.0 * sr_ * b / lockedMeasureLen_.load());
+        loopLen = (int) len;
+        locked = true;
+    } else {
+        int64_t q = 0;
+        switch (quantize.load()) {
+            case Quantize::Off: q = 0; break;
+            case Quantize::Measure: q = lockedMeasureLen_.load(); break;
+            case Quantize::Loop: q = loopLen.load() > 0 ? loopLen.load() : lockedMeasureLen_.load(); break;
+        }
+        if (q <= 0 || q > maxLen) {
+            len = std::clamp(dur, minLen, maxLen);
+        } else {
+            int64_t k = std::max<int64_t>(1, std::llround((double) dur / q));
+            while (k > 1 && k * q > maxLen) k--;
+            len = k * q;
+        }
+        if (loopLen.load() == 0) loopLen = (int) len;
+    }
+    tr.len = (int) len;
+    tr.recTo = origin + len;
+}
+
+void LoopEngine::play(Track &tr, int64_t t) {
+    if (tr.state.load() != TrackState::Stopped || tr.len.load() <= 0) return;
+    if (!running.load()) {
+        running = true;
+        tStart = t;
+    }
+    tr.state = TrackState::Playing;
+}
+
+void LoopEngine::stop(Track &tr, int64_t t) {
+    switch (tr.state.load()) {
+        case TrackState::Recording:
+            if (tr.len.load() == 0) closeRec(tr, t);
+            if (tr.state.load() == TrackState::Recording) tr.stopAfterRec = true;
+            break;
+        case TrackState::Overdubbing:
+            tr.dubTo = t - tStart.load();
+            tr.state = TrackState::Stopped;
+            break;
+        case TrackState::Playing:
+            tr.state = TrackState::Stopped;
+            break;
+        default:
+            break;
+    }
+}
+
+void LoopEngine::clearTrack(Track &tr) {
+    tr.state = TrackState::Empty;
+    discard(tr.buf.exchange(nullptr));
+    discard(tr.layer.exchange(nullptr));
+    tr.layerOn = false;
+    tr.len = 0;
+    tr.originT = 0;
+    tr.reverse = false;
+    tr.gainL = tr.gainR = 0;
+    tr.recActive = false;
+    tr.dubActive = false;
+    tr.stopAfterRec = false;
+    tr.needsTrim = false;
+    tr.recTo = INT64_MAX;
+    bool allEmpty = true;
+    for (int i = 0; i < trackCount_; i++) {
+        if (tracks[i].state.load() != TrackState::Empty) allEmpty = false;
+    }
+    if (allEmpty) {
+        locked = false;
+        loopLen = 0;
+        running = false;
+    }
+}
+
+// ---------------------------------------------------------------------------- calibration
+
+void LoopEngine::processCalibration(const float *in, float *out, int n) {
+    int burst = sr_ / 400;  // 2,5 ms
+    int size = cal_->size;
+    for (int i = 0; i < n; i++) {
+        int p = calPos_ + i;
+        if (p < size) cal_->data[p] = in[i];
+        int off = p % calPeriod_;
+        float s = 0;
+        if (p < size && off < burst) {
+            s = (float) (std::sin(2 * kPi * 2000.0 * off / sr_) * 0.9 * std::sin(kPi * off / burst));
+        }
+        out[2 * i] = s;
+        out[2 * i + 1] = s;
+    }
+    calPos_ += n;
+    if (calPos_ >= size + calPeriod_ / 2) {
+        int r = analyzeCalibration(cal_->data);
+        if (r >= 0) {
+            latencyFrames = r;
+            calState = CalState::Ok;
+        } else {
+            calState = CalState::Failed;
+        }
+        discard(cal_);
+        cal_ = nullptr;
+    }
+}
+
+int LoopEngine::analyzeCalibration(const float *buf) {
+    int lats[kCalClicks];
+    int count = 0;
+    for (int k = 1; k < kCalClicks; k++) {  // le premier clic sert d'amorce
+        int start = k * calPeriod_;
+        float m = 0;
+        for (int i = start; i < start + calPeriod_; i++) m = std::max(m, std::fabs(buf[i]));
+        if (m < 0.01f) continue;
+        for (int i = start; i < start + calPeriod_; i++) {
+            if (std::fabs(buf[i]) >= 0.5f * m) {
+                lats[count++] = i - start;
+                break;
+            }
+        }
+    }
+    if (count < 3) return -1;
+    std::sort(lats, lats + count);
+    int med = lats[count / 2];
+    int tol = sr_ / 200;  // ±5 ms
+    int agree = 0;
+    for (int i = 0; i < count; i++) if (std::abs(lats[i] - med) <= tol) agree++;
+    return agree >= 3 ? med : -1;
+}
+
+}  // namespace loop

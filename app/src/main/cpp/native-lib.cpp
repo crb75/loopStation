@@ -1,0 +1,304 @@
+// Flux audio Oboe (entrée micro + sortie stéréo) et pont JNI vers le Kotlin.
+#include <jni.h>
+#include <oboe/Oboe.h>
+
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "LoopEngine.h"
+
+using loop::LoopEngine;
+
+namespace {
+
+/** Relie un flux d'entrée et un flux de sortie Oboe au moteur, dans le callback temps réel de la sortie. */
+class DuplexIo : public oboe::FullDuplexStream, public oboe::AudioStreamErrorCallback {
+public:
+    explicit DuplexIo(LoopEngine &engine) : engine_(engine), scratch_(kScratch, 0.f) {}
+
+    /** Renvoie une chaîne vide si tout va bien, sinon l'erreur. */
+    std::string open(int inputPreset) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        closeLocked();
+        needsRestart = false;
+        int sr = engine_.sampleRate();
+
+        oboe::AudioStreamBuilder ob;
+        ob.setDirection(oboe::Direction::Output)
+                ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
+                ->setSharingMode(oboe::SharingMode::Exclusive)
+                ->setFormat(oboe::AudioFormat::Float)
+                ->setChannelCount(2)
+                ->setSampleRate(sr)
+                ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
+                ->setUsage(oboe::Usage::Media)
+                ->setContentType(oboe::ContentType::Music)
+                ->setDataCallback(this)
+                ->setErrorCallback(this);
+        oboe::Result r = ob.openStream(out_);
+        if (r != oboe::Result::OK) return std::string("sortie : ") + oboe::convertToText(r);
+        // deux rafales de marge : latence minimale sans craquements sur la plupart des appareils
+        out_->setBufferSizeInFrames(out_->getFramesPerBurst() * 2);
+
+        oboe::AudioStreamBuilder ib;
+        ib.setDirection(oboe::Direction::Input)
+                ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
+                ->setSharingMode(oboe::SharingMode::Exclusive)
+                ->setFormat(oboe::AudioFormat::Float)
+                ->setChannelCount(1)
+                ->setSampleRate(sr)
+                ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
+                ->setInputPreset(static_cast<oboe::InputPreset>(inputPreset))
+                ->setBufferCapacityInFrames(out_->getBufferCapacityInFrames() * 2);
+        r = ib.openStream(in_);
+        if (r != oboe::Result::OK) {
+            closeLocked();
+            return std::string("micro : ") + oboe::convertToText(r);
+        }
+
+        setSharedInputStream(in_);
+        setSharedOutputStream(out_);
+        r = oboe::FullDuplexStream::start();
+        if (r != oboe::Result::OK) {
+            closeLocked();
+            return std::string("démarrage : ") + oboe::convertToText(r);
+        }
+        info_ = std::string(oboe::convertToText(out_->getAudioApi())) + " · " +
+                std::to_string(out_->getSampleRate()) + " Hz · rafale " +
+                std::to_string(out_->getFramesPerBurst()) + " frames · " +
+                (out_->getSharingMode() == oboe::SharingMode::Exclusive ? "exclusif" : "partagé");
+        return "";
+    }
+
+    void close() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        closeLocked();
+    }
+
+    std::string info() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!out_) return "";
+        auto x = out_->getXRunCount();
+        return info_ + (x ? " · " + std::to_string(x.value()) + " décrochage(s)" : "");
+    }
+
+    oboe::DataCallbackResult onBothStreamsReady(const void *inputData, int numInputFrames,
+                                                void *outputData, int numOutputFrames) override {
+        const auto *in = static_cast<const float *>(inputData);
+        auto *out = static_cast<float *>(outputData);
+        int done = 0;
+        while (done < numOutputFrames) {
+            int n = std::min(numOutputFrames - done, kScratch);
+            int avail = std::max(0, std::min(numInputFrames - done, n));
+            const float *src = in + done;
+            if (avail < n) {  // entrée en retard : on complète par du silence
+                std::copy(in + done, in + done + avail, scratch_.begin());
+                std::fill(scratch_.begin() + avail, scratch_.begin() + n, 0.f);
+                src = scratch_.data();
+            }
+            engine_.process(src, out + 2 * done, n);
+            done += n;
+        }
+        return oboe::DataCallbackResult::Continue;
+    }
+
+    /** Appelé quand le flux est perdu (casque branché ou débranché, par exemple). */
+    void onErrorAfterClose(oboe::AudioStream *, oboe::Result) override { needsRestart = true; }
+
+    std::atomic<bool> needsRestart{false};
+
+private:
+    void closeLocked() {
+        if (out_) {
+            out_->requestStop();
+            out_->close();
+            out_.reset();
+        }
+        if (in_) {
+            in_->requestStop();
+            in_->close();
+            in_.reset();
+        }
+    }
+
+    static constexpr int kScratch = 4096;
+    LoopEngine &engine_;
+    std::mutex mutex_;
+    std::shared_ptr<oboe::AudioStream> in_, out_;
+    std::vector<float> scratch_;
+    std::string info_;
+};
+
+struct App {
+    LoopEngine engine;
+    DuplexIo io;
+    App(int sampleRate, int tracks) : engine(sampleRate, tracks), io(engine) {}
+};
+
+inline App *app(jlong h) { return reinterpret_cast<App *>(h); }
+
+// Identifiants partagés avec NativeBridge.kt
+enum Param {
+    RUNNING = 1, TRANSPORT, BPM, BEATS, LOCKED, MEASURE_LEN, LOOP_LEN, CLICK_ON, CLICK_VOLUME, COUNT_IN,
+    QUANTIZE, MONITOR, LATENCY, INPUT_PEAK, OUTPUT_PEAK, CAL_STATE, ANY_ACTIVE,
+    FILTER_ON, FILTER_AMT, DELAY_ON, DELAY_AMT, LOFI_ON, LOFI_AMT, NEEDS_RESTART,
+    T_STATE = 100, T_LEN, T_ORIGIN, T_VOLUME, T_PAN, T_REVERSE, T_PEAK, T_HAS_LAYER, T_LAYER_ON,
+};
+enum Command {
+    MAIN = 0, STOP, CLEAR, UNDO_REDO, TOGGLE_REVERSE, ALL_START_STOP, CLEAR_ALL, CALIBRATE, RESET_CAL, MAINTENANCE,
+};
+
+}  // namespace
+
+extern "C" {
+
+JNIEXPORT jlong JNICALL
+Java_com_loopstation_audio_NativeBridge_create(JNIEnv *, jobject, jint sampleRate, jint tracks) {
+    return reinterpret_cast<jlong>(new App(sampleRate, tracks));
+}
+
+JNIEXPORT jdouble JNICALL
+Java_com_loopstation_audio_NativeBridge_get(JNIEnv *, jobject, jlong h, jint id, jint track) {
+    LoopEngine &e = app(h)->engine;
+    if (id >= T_STATE) {
+        if (track < 0 || track >= e.trackCount()) return 0;
+        loop::Track &t = e.tracks[track];
+        switch (id) {
+            case T_STATE: return (int) t.state.load();
+            case T_LEN: return t.len.load();
+            case T_ORIGIN: return (double) t.originT.load();
+            case T_VOLUME: return t.volume.load();
+            case T_PAN: return t.pan.load();
+            case T_REVERSE: return t.reverse.load();
+            case T_PEAK: return t.peak.load();
+            case T_HAS_LAYER: return t.layer.load() != nullptr;
+            case T_LAYER_ON: return t.layerOn.load();
+            default: return 0;
+        }
+    }
+    switch (id) {
+        case RUNNING: return e.running.load();
+        case TRANSPORT: return (double) e.transport();
+        case BPM: return e.bpm.load();
+        case BEATS: return e.beats.load();
+        case LOCKED: return e.locked.load();
+        case MEASURE_LEN: return e.measureLen();
+        case LOOP_LEN: return e.loopLen.load();
+        case CLICK_ON: return e.clickOn.load();
+        case CLICK_VOLUME: return e.clickVolume.load();
+        case COUNT_IN: return e.countIn.load();
+        case QUANTIZE: return (int) e.quantize.load();
+        case MONITOR: return e.monitor.load();
+        case LATENCY: return e.latencyFrames.load();
+        case INPUT_PEAK: return e.inputPeak.load();
+        case OUTPUT_PEAK: return e.outputPeak.load();
+        case CAL_STATE: return (int) e.calState.load();
+        case ANY_ACTIVE: return e.anyActive();
+        case FILTER_ON: return e.fx.filterOn.load();
+        case FILTER_AMT: return e.fx.filterAmt.load();
+        case DELAY_ON: return e.fx.delayOn.load();
+        case DELAY_AMT: return e.fx.delayAmt.load();
+        case LOFI_ON: return e.fx.lofiOn.load();
+        case LOFI_AMT: return e.fx.lofiAmt.load();
+        case NEEDS_RESTART: return app(h)->io.needsRestart.load();
+        default: return 0;
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_loopstation_audio_NativeBridge_set(JNIEnv *, jobject, jlong h, jint id, jint track, jdouble v) {
+    LoopEngine &e = app(h)->engine;
+    if (id >= T_STATE) {
+        if (track < 0 || track >= e.trackCount()) return;
+        loop::Track &t = e.tracks[track];
+        if (id == T_VOLUME) t.volume = (float) v;
+        else if (id == T_PAN) t.pan = (float) v;
+        return;
+    }
+    bool on = v != 0;
+    switch (id) {
+        case BPM: if (!e.locked.load()) e.bpm = (float) v; break;
+        case BEATS: if (!e.locked.load()) e.beats = std::max(1, (int) v); break;
+        case CLICK_ON: e.clickOn = on; break;
+        case CLICK_VOLUME: e.clickVolume = (float) v; break;
+        case COUNT_IN: e.countIn = on; break;
+        case QUANTIZE: e.quantize = static_cast<loop::Quantize>(std::clamp((int) v, 0, 2)); break;
+        case MONITOR: e.monitor = on; break;
+        case LATENCY: e.latencyFrames = std::max(0, (int) v); break;
+        case FILTER_ON: e.fx.filterOn = on; break;
+        case FILTER_AMT: e.fx.filterAmt = (float) v; break;
+        case DELAY_ON: e.fx.delayOn = on; break;
+        case DELAY_AMT: e.fx.delayAmt = (float) v; break;
+        case LOFI_ON: e.fx.lofiOn = on; break;
+        case LOFI_AMT: e.fx.lofiAmt = (float) v; break;
+        default: break;
+    }
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_loopstation_audio_NativeBridge_command(JNIEnv *, jobject, jlong h, jint cmd, jint track) {
+    LoopEngine &e = app(h)->engine;
+    switch (cmd) {
+        case MAIN: return e.pressMain(track);
+        case STOP: e.pressStop(track); break;
+        case CLEAR: e.clear(track); break;
+        case UNDO_REDO: e.undoRedo(track); break;
+        case TOGGLE_REVERSE: e.toggleReverse(track); break;
+        case ALL_START_STOP: e.allStartStop(); break;
+        case CLEAR_ALL: e.clearAll(); break;
+        case CALIBRATE: return e.calibrate();
+        case RESET_CAL: e.resetCalState(); break;
+        case MAINTENANCE: e.maintenance(); break;
+        default: break;
+    }
+    return JNI_TRUE;
+}
+
+JNIEXPORT jfloatArray JNICALL
+Java_com_loopstation_audio_NativeBridge_trackData(JNIEnv *env, jobject, jlong h, jint track) {
+    std::vector<float> data;
+    if (!app(h)->engine.snapshot(track, data)) return nullptr;
+    jfloatArray arr = env->NewFloatArray((jsize) data.size());
+    if (!arr) return nullptr;
+    env->SetFloatArrayRegion(arr, 0, (jsize) data.size(), data.data());
+    return arr;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_loopstation_audio_NativeBridge_loadTrack(JNIEnv *env, jobject, jlong h, jint track, jfloatArray data,
+                                                  jint len, jlong origin, jfloat volume, jfloat pan,
+                                                  jboolean reverse) {
+    if (!data || len <= 0 || env->GetArrayLength(data) < len) return JNI_FALSE;
+    jfloat *p = env->GetFloatArrayElements(data, nullptr);
+    if (!p) return JNI_FALSE;
+    bool ok = app(h)->engine.loadTrack(track, p, len, origin, volume, pan, reverse);
+    env->ReleaseFloatArrayElements(data, p, JNI_ABORT);
+    return ok;
+}
+
+JNIEXPORT void JNICALL
+Java_com_loopstation_audio_NativeBridge_loadCommit(JNIEnv *, jobject, jlong h, jint measureLen, jint loopLen,
+                                                   jfloat bpm, jint beats) {
+    app(h)->engine.loadCommit(measureLen, loopLen, bpm, beats);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_loopstation_audio_NativeBridge_startAudio(JNIEnv *env, jobject, jlong h, jint inputPreset) {
+    std::string err = app(h)->io.open(inputPreset);
+    return err.empty() ? nullptr : env->NewStringUTF(err.c_str());
+}
+
+JNIEXPORT void JNICALL
+Java_com_loopstation_audio_NativeBridge_stopAudio(JNIEnv *, jobject, jlong h) {
+    app(h)->io.close();
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_loopstation_audio_NativeBridge_audioInfo(JNIEnv *env, jobject, jlong h) {
+    return env->NewStringUTF(app(h)->io.info().c_str());
+}
+
+}  // extern "C"
