@@ -252,7 +252,7 @@ private fun TrackStrip(vm: LoopViewModel, tr: Track, tick: State<Long>, modifier
         Chip(if (hasLayer && !tr.layerOn) "REDO" else "UNDO", false, Modifier.fillMaxWidth(), enabled = hasLayer) {
             engine.undoRedo(tr.index)
         }
-        Chip("REVERSE", tr.reverse, Modifier.fillMaxWidth(), color = Amber, enabled = len > 0 && st != TrackState.RECORDING) {
+        Chip("REV", tr.reverse, Modifier.fillMaxWidth(), color = Amber, enabled = len > 0 && st != TrackState.RECORDING) {
             engine.toggleReverse(tr.index)
         }
 
@@ -269,9 +269,9 @@ private fun TrackStrip(vm: LoopViewModel, tr: Track, tick: State<Long>, modifier
             )
         }
         Chip("■ STOP", false, Modifier.fillMaxWidth(), immediate = true) { engine.pressStop(tr.index) }
-        Chip("EFFACER", false, Modifier.fillMaxWidth(), color = Red, enabled = st != TrackState.EMPTY,
+        Chip("VIDER", false, Modifier.fillMaxWidth(), color = Red, enabled = st != TrackState.EMPTY,
             onLongClick = { engine.clear(tr.index) }) {
-            vm.message = "Maintenir « EFFACER » pour vider la piste ${tr.index + 1}"
+            vm.message = "Maintenir « VIDER » pour effacer la piste ${tr.index + 1}"
         }
     }
 }
