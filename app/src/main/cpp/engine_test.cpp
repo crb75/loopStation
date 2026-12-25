@@ -329,6 +329,29 @@ static void importStretchesFileToWholeMeasures() {
     r.e.maintenance();
 }
 
+static void previewLoopsSegmentUntilStopped() {
+    Rig r;
+    std::vector<float> seg(9600, 0.3f);
+    CHECK(r.e.previewPos == -1);
+    CHECK(r.e.previewStart(seg.data(), 9600));
+    r.run(9600 * 2 + 4800);  // deux tours et demi : la pré-écoute boucle
+    CHECK_NEAR(r.outL.back(), 0.3, 1e-4);
+    CHECK_NEAR(r.outR.back(), 0.3, 1e-4);
+    CHECK(r.e.previewPos == 4800);
+    CHECK(!r.e.running);  // la pré-écoute ne lance pas le transport
+    // un nouveau segment remplace le précédent et repart du début
+    std::vector<float> other(4800, -0.2f);
+    CHECK(r.e.previewStart(other.data(), 4800));
+    r.run(2560);
+    CHECK_NEAR(r.outL.back(), -0.2, 1e-4);
+    CHECK(r.e.previewPos == 2560);
+    r.e.previewStop();
+    r.run(kBlock);
+    CHECK_NEAR(r.outL.back(), 0, 0);
+    CHECK(r.e.previewPos == -1);
+    r.e.maintenance();
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -359,6 +382,7 @@ int main() {
         {"importSetsTempoThenFollowsQuantize", importSetsTempoThenFollowsQuantize},
         {"timeStretchKeepsPitchAndLevel", timeStretchKeepsPitchAndLevel},
         {"importStretchesFileToWholeMeasures", importStretchesFileToWholeMeasures},
+        {"previewLoopsSegmentUntilStopped", previewLoopsSegmentUntilStopped},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {

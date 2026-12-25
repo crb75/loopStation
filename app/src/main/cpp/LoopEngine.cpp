@@ -153,6 +153,7 @@ LoopEngine::~LoopEngine() {
         Block::free(tr.layer.load());
     }
     Block::free(cal_);
+    Block::free(preview_);
     freeLoad(staging_);
 }
 
@@ -424,6 +425,26 @@ float LoopEngine::importTrack(int i, const float *data, int len, bool stretch) {
     return target > 0 ? (float) target / len : 1.f;
 }
 
+bool LoopEngine::previewStart(const float *data, int len) {
+    if (len <= 0) return false;
+    Block *b = Block::make(len);
+    if (!b) return false;
+    std::memcpy(b->data, data, sizeof(float) * len);
+    fadeEdges(b->data, len);  // même fondu de bouclage que la piste une fois importée
+    std::lock_guard<std::mutex> lock(apiMutex_);
+    Cmd c{};
+    c.type = CmdType::Preview;
+    c.a = b;
+    return post(c);
+}
+
+void LoopEngine::previewStop() {
+    std::lock_guard<std::mutex> lock(apiMutex_);
+    Cmd c{};
+    c.type = CmdType::PreviewStop;
+    post(c);
+}
+
 void LoopEngine::loadCommit(int measureLen, int loopLen, float bpmValue, int beatsValue) {
     std::lock_guard<std::mutex> lock(apiMutex_);
     if (!staging_) return;
@@ -487,6 +508,18 @@ void LoopEngine::processChunk(const float *in, float *out, int n) {
     fx.process(mixL_, mixR_, n, locked.load() ? (double) lockedMeasureLen_.load() / beats.load() : 0.0);
 
     if (wasRunning) addClick(tau0, n);
+    if (preview_) {
+        const float *d = preview_->data;
+        int size = preview_->size;
+        int p = previewCursor_;
+        for (int i = 0; i < n; i++) {
+            mixL_[i] += d[p];
+            mixR_[i] += d[p];
+            if (++p >= size) p = 0;
+        }
+        previewCursor_ = p;
+        previewPos.store(p, std::memory_order_relaxed);
+    }
     if (monitor.load(std::memory_order_relaxed)) {
         for (int i = 0; i < n; i++) {
             mixL_[i] += in[i];
@@ -771,6 +804,17 @@ void LoopEngine::drainCommands() {
                 tr.state = running.load() ? TrackState::Playing : TrackState::Stopped;
                 break;
             }
+            case CmdType::Preview:
+                discard(preview_);
+                preview_ = c.a;
+                previewCursor_ = 0;
+                previewPos = 0;
+                break;
+            case CmdType::PreviewStop:
+                discard(preview_);
+                preview_ = nullptr;
+                previewPos = -1;
+                break;
             case CmdType::Calibrate:
                 if (!running.load() && !cal_) {
                     cal_ = c.a;

@@ -8,7 +8,7 @@ import android.media.MediaFormat
 import android.net.Uri
 import java.nio.ByteOrder
 
-/** Fichier décodé : mono, à la fréquence demandée. */
+/** Fichier décodé : mono, à la fréquence demandée ; `truncated` si le fichier dépassait la durée maximale. */
 class ImportedAudio(val samples: FloatArray, val truncated: Boolean)
 
 /**

@@ -129,6 +129,7 @@ private fun MainScreen(vm: LoopViewModel) {
 
     if (showSettings) SettingsDialog(vm, tick) { showSettings = false }
     if (showMemories) MemoriesDialog(vm) { showMemories = false }
+    vm.pendingImport?.let { TrimDialog(vm, it, tick) }
 }
 
 @Composable

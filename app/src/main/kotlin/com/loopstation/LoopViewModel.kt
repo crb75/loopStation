@@ -131,22 +131,57 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
         storage.exportWav(engine)?.let { "Mix exporté : $it" } ?: "Rien à exporter"
     }
 
-    /** Décode un fichier audio choisi par l'utilisateur et le place dans la piste [track]. */
+    /** Fichier décodé en attente de découpe : l'utilisateur choisit le segment à garder. */
+    class PendingImport(val track: Int, val samples: FloatArray, val truncated: Boolean)
+
+    var pendingImport by mutableStateOf<PendingImport?>(null)
+        private set
+
+    /** Décode un fichier audio choisi par l'utilisateur, puis ouvre l'écran de découpe pour la piste [track]. */
     fun importAudio(track: Int, uri: Uri) = background {
-        val audio = AudioImport.decode(getApplication(), uri, engine.sampleRate, LoopEngine.MAX_SECONDS)
-        val ratio = engine.importTrack(track, audio.samples, stretchImport)
-        if (ratio == 0f) return@background "Import impossible : la piste ${track + 1} n'est pas vide"
-        // rapport de durée → variation de vitesse, plus parlante pour un musicien
-        val speed = (1f / ratio - 1f) * 100f
-        buildString {
-            append("Fichier importé dans la piste ${track + 1}")
-            if (speed >= 0.5f) append(", accéléré de ${Math.round(speed)} %")
-            if (speed <= -0.5f) append(", ralenti de ${Math.round(-speed)} %")
-            if (audio.truncated) append(", coupé à 2 minutes")
+        val audio = AudioImport.decode(getApplication(), uri, engine.sampleRate, IMPORT_MAX_SECONDS)
+        pendingImport = PendingImport(track, audio.samples, audio.truncated)
+        null
+    }
+
+    /** Joue en boucle le segment [start, end) du fichier en attente. */
+    fun previewImport(start: Int, end: Int) {
+        val p = pendingImport ?: return
+        if (end > start) engine.previewStart(p.samples, start, end - start)
+    }
+
+    fun stopPreview() = engine.previewStop()
+
+    fun cancelImport() {
+        engine.previewStop()
+        pendingImport = null
+    }
+
+    /** Place le segment [start, end) du fichier en attente dans sa piste. */
+    fun confirmImport(start: Int, end: Int) {
+        val p = pendingImport ?: return
+        engine.previewStop()
+        pendingImport = null
+        val track = p.track
+        background {
+            val ratio = engine.importTrack(track, p.samples.copyOfRange(start, end), stretchImport)
+            if (ratio == 0f) return@background "Import impossible : la piste ${track + 1} n'est pas vide"
+            // rapport de durée → variation de vitesse, plus parlante pour un musicien
+            val speed = (1f / ratio - 1f) * 100f
+            buildString {
+                append("Segment importé dans la piste ${track + 1}")
+                if (speed >= 0.5f) append(", accéléré de ${Math.round(speed)} %")
+                if (speed <= -0.5f) append(", ralenti de ${Math.round(-speed)} %")
+            }
         }
     }
 
     override fun onCleared() {
         io.stop()
+    }
+
+    companion object {
+        /** Durée de fichier décodée pour la découpe ; au-delà, la mémoire nécessaire devient déraisonnable. */
+        const val IMPORT_MAX_SECONDS = 300
     }
 }

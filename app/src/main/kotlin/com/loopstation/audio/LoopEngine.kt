@@ -27,6 +27,7 @@ internal object NativeBridge {
         h: Long, track: Int, data: FloatArray, len: Int, origin: Long, volume: Float, pan: Float, reverse: Boolean,
     ): Boolean
     external fun importTrack(h: Long, track: Int, data: FloatArray, len: Int, stretch: Boolean): Float
+    external fun preview(h: Long, data: FloatArray?, offset: Int, len: Int)
     external fun loadCommit(h: Long, measureLen: Int, loopLen: Int, bpm: Float, beats: Int)
     external fun startAudio(h: Long, inputPreset: Int): String?
     external fun stopAudio(h: Long)
@@ -56,6 +57,7 @@ internal object NativeBridge {
     const val LOFI_ON = 22
     const val LOFI_AMT = 23
     const val NEEDS_RESTART = 24
+    const val PREVIEW_POS = 25
 
     const val T_STATE = 100
     const val T_LEN = 101
@@ -211,6 +213,12 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
      */
     fun importTrack(i: Int, samples: FloatArray, stretch: Boolean): Float =
         NativeBridge.importTrack(handle, i, samples, samples.size, stretch)
+
+    /** Pré-écoute : joue en boucle `samples[offset, offset + len)` par-dessus le mix. */
+    fun previewStart(samples: FloatArray, offset: Int, len: Int) = NativeBridge.preview(handle, samples, offset, len)
+    fun previewStop() = NativeBridge.preview(handle, null, 0, 0)
+    /** Position de lecture dans le segment pré-écouté, ou -1 s'il n'y en a pas. */
+    val previewPos: Int get() = g(NativeBridge.PREVIEW_POS).toInt()
 
     /** Mixage hors-ligne d'un cycle de la piste la plus longue, en stéréo entrelacée. */
     fun renderMix(): FloatArray? {

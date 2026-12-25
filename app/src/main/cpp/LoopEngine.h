@@ -124,6 +124,15 @@ public:
      * faute de mémoire.
      */
     float importTrack(int i, const float *data, int len, bool stretch = false);
+    /**
+     * Pré-écoute : joue `data` en boucle par-dessus le mix, jusqu'à previewStop() ou un nouvel appel.
+     * Sert à écouter un segment de fichier avant de l'importer.
+     */
+    bool previewStart(const float *data, int len);
+    void previewStop();
+    /** Position de lecture dans le segment pré-écouté, ou -1 s'il n'y en a pas. */
+    std::atomic<int> previewPos{-1};
+
     /** Chargement d'une session : loadTrack() pour chaque piste, puis loadCommit(). */
     bool loadTrack(int i, const float *data, int len, int64_t originT, float volume, float pan, bool reverse);
     void loadCommit(int measureLen, int loopLen, float bpm, int beats);
@@ -161,7 +170,7 @@ public:
 private:
     enum class CmdType {
         StartRec, CloseRec, StartDub, EndDub, Play, Stop, Clear, UndoRedo,
-        StopAll, StartAll, SwapBase, Load, Calibrate, Import
+        StopAll, StartAll, SwapBase, Load, Calibrate, Import, Preview, PreviewStop
     };
     struct LoadData {
         Block *buf[kMaxTracks] = {};
@@ -244,6 +253,9 @@ private:
     float zeros_[kChunk] = {};
     float rampCoef_;
     int fadeLen_;
+
+    Block *preview_ = nullptr;  // fil audio
+    int previewCursor_ = 0;
 
     Block *cal_ = nullptr;
     int calPos_ = 0;

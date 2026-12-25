@@ -144,7 +144,7 @@ inline App *app(jlong h) { return reinterpret_cast<App *>(h); }
 enum Param {
     RUNNING = 1, TRANSPORT, BPM, BEATS, LOCKED, MEASURE_LEN, LOOP_LEN, CLICK_ON, CLICK_VOLUME, COUNT_IN,
     QUANTIZE, MONITOR, LATENCY, INPUT_PEAK, OUTPUT_PEAK, CAL_STATE, ANY_ACTIVE,
-    FILTER_ON, FILTER_AMT, DELAY_ON, DELAY_AMT, LOFI_ON, LOFI_AMT, NEEDS_RESTART,
+    FILTER_ON, FILTER_AMT, DELAY_ON, DELAY_AMT, LOFI_ON, LOFI_AMT, NEEDS_RESTART, PREVIEW_POS,
     T_STATE = 100, T_LEN, T_ORIGIN, T_VOLUME, T_PAN, T_REVERSE, T_PEAK, T_HAS_LAYER, T_LAYER_ON,
 };
 enum Command {
@@ -204,6 +204,7 @@ Java_com_loopstation_audio_NativeBridge_get(JNIEnv *, jobject, jlong h, jint id,
         case LOFI_ON: return e.fx.lofiOn.load();
         case LOFI_AMT: return e.fx.lofiAmt.load();
         case NEEDS_RESTART: return app(h)->io.needsRestart.load();
+        case PREVIEW_POS: return e.previewPos.load();
         default: return 0;
     }
 }
@@ -288,6 +289,21 @@ Java_com_loopstation_audio_NativeBridge_importTrack(JNIEnv *env, jobject, jlong 
     float ratio = app(h)->engine.importTrack(track, p, len, stretch);
     env->ReleaseFloatArrayElements(data, p, JNI_ABORT);
     return ratio;
+}
+
+/** Pré-écoute en boucle de data[offset, offset + len) ; data nul = arrêt. */
+JNIEXPORT void JNICALL
+Java_com_loopstation_audio_NativeBridge_preview(JNIEnv *env, jobject, jlong h, jfloatArray data, jint offset,
+                                                jint len) {
+    LoopEngine &e = app(h)->engine;
+    if (!data) {
+        e.previewStop();
+        return;
+    }
+    if (offset < 0 || len <= 0 || offset + len > env->GetArrayLength(data)) return;
+    std::vector<float> seg((size_t) len);
+    env->GetFloatArrayRegion(data, offset, len, seg.data());
+    e.previewStart(seg.data(), len);
 }
 
 JNIEXPORT void JNICALL
