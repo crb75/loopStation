@@ -2,6 +2,7 @@ package com.loopstation
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.loopstation.audio.AudioIo
 import com.loopstation.audio.LoopEngine
 import com.loopstation.audio.Quantize
+import com.loopstation.data.AudioImport
 import com.loopstation.data.Storage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -100,7 +102,7 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
         busy = true
         viewModelScope.launch {
             val msg = withContext(Dispatchers.IO) {
-                try { work() } catch (e: Exception) { "Erreur : ${e.message}" } catch (e: OutOfMemoryError) { "Mémoire insuffisante" }
+                try { work() } catch (e: Exception) { "Erreur : ${e.message ?: e.javaClass.simpleName}" } catch (e: OutOfMemoryError) { "Mémoire insuffisante" }
             }
             busy = false
             if (msg != null) message = msg
@@ -118,6 +120,16 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
 
     fun exportWav() = background {
         storage.exportWav(engine)?.let { "Mix exporté : $it" } ?: "Rien à exporter"
+    }
+
+    /** Décode un fichier audio choisi par l'utilisateur et le place dans la piste [track]. */
+    fun importAudio(track: Int, uri: Uri) = background {
+        val audio = AudioImport.decode(getApplication(), uri, engine.sampleRate, LoopEngine.MAX_SECONDS)
+        when {
+            !engine.importTrack(track, audio.samples) -> "Import impossible : la piste ${track + 1} n'est pas vide"
+            audio.truncated -> "Fichier importé dans la piste ${track + 1}, coupé à 2 minutes"
+            else -> "Fichier importé dans la piste ${track + 1}"
+        }
     }
 
     override fun onCleared() {

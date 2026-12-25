@@ -1,5 +1,7 @@
 package com.loopstation.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -103,13 +106,21 @@ private fun MainScreen(vm: LoopViewModel) {
 
     var showSettings by remember { mutableStateOf(false) }
     var showMemories by remember { mutableStateOf(false) }
+    // piste visée par l'import en cours ; conservée pendant que le sélecteur de fichier est affiché
+    var importTarget by rememberSaveable { mutableIntStateOf(-1) }
+    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && importTarget >= 0) vm.importAudio(importTarget, uri)
+    }
 
     Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TopBar(vm, tick, onMemories = { vm.refreshSessions(); showMemories = true }, onSettings = { showSettings = true })
         TransportPanel(vm, tick)
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (tr in engine.tracks) {
-                TrackStrip(vm, tr, tick, Modifier.weight(1f).fillMaxHeight())
+                TrackStrip(vm, tr, tick, Modifier.weight(1f).fillMaxHeight()) {
+                    importTarget = tr.index
+                    pickAudio.launch(arrayOf("audio/*"))
+                }
             }
         }
         FxPanel(engine, tick)
@@ -209,7 +220,7 @@ private enum class Disp(val label: String, val color: Color) {
 }
 
 @Composable
-private fun TrackStrip(vm: LoopViewModel, tr: Track, tick: State<Long>, modifier: Modifier) {
+private fun TrackStrip(vm: LoopViewModel, tr: Track, tick: State<Long>, modifier: Modifier, onImport: () -> Unit) {
     val engine = vm.engine
     tick.value
     val st = tr.state
@@ -249,8 +260,13 @@ private fun TrackStrip(vm: LoopViewModel, tr: Track, tick: State<Long>, modifier
         Text(time, color = TextDim, fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
 
         val hasLayer = tr.hasLayer
-        Chip(if (hasLayer && !tr.layerOn) "REDO" else "UNDO", false, Modifier.fillMaxWidth(), enabled = hasLayer) {
-            engine.undoRedo(tr.index)
+        if (st == TrackState.EMPTY) {
+            // une piste vide n'a rien à annuler : le bouton sert à y importer un fichier audio
+            Chip("IMPORT", false, Modifier.fillMaxWidth(), enabled = !vm.busy, onClick = onImport)
+        } else {
+            Chip(if (hasLayer && !tr.layerOn) "REDO" else "UNDO", false, Modifier.fillMaxWidth(), enabled = hasLayer) {
+                engine.undoRedo(tr.index)
+            }
         }
         Chip("REV", tr.reverse, Modifier.fillMaxWidth(), color = Amber, enabled = len > 0 && st != TrackState.RECORDING) {
             engine.toggleReverse(tr.index)

@@ -368,6 +368,24 @@ bool LoopEngine::loadTrack(int i, const float *data, int len, int64_t originT, f
     return true;
 }
 
+bool LoopEngine::importTrack(int i, const float *data, int len) {
+    if (i < 0 || i >= trackCount_ || len <= 0) return false;
+    std::lock_guard<std::mutex> lock(apiMutex_);
+    if (tracks[i].state.load() != TrackState::Empty) return false;
+    len = std::min(len, maxFrames());
+    // marge pour compléter jusqu'à la prochaine mesure ou boucle
+    int64_t margin = std::max(std::max(measureLen(), loopLen.load()), sr_ / 10);
+    Block *b = Block::make((int) std::min<int64_t>(len + margin, maxFrames()));
+    if (!b) return false;
+    std::memcpy(b->data, data, sizeof(float) * len);
+    Cmd c{};
+    c.type = CmdType::Import;
+    c.track = i;
+    c.a = b;
+    c.len = len;
+    return post(c);
+}
+
 void LoopEngine::loadCommit(int measureLen, int loopLen, float bpmValue, int beatsValue) {
     std::lock_guard<std::mutex> lock(apiMutex_);
     if (!staging_) return;
@@ -699,6 +717,22 @@ void LoopEngine::drainCommands() {
                 garbage_.push(g);
                 break;
             }
+            case CmdType::Import: {
+                if (tr.state.load() != TrackState::Empty) {
+                    discard(c.a);
+                    break;
+                }
+                int len = (int) decideLength(c.len, c.a->size, false);
+                // au-delà du fichier, le tampon est déjà à zéro : le silence complète la mesure
+                fadeEdges(c.a->data, len);
+                tr.buf = c.a;
+                tr.len = len;
+                tr.originT = 0;
+                tr.gainL = tr.gainR = 0;
+                tr.needsTrim = c.a->size > len;
+                tr.state = running.load() ? TrackState::Playing : TrackState::Stopped;
+                break;
+            }
             case CmdType::Calibrate:
                 if (!running.load() && !cal_) {
                     cal_ = c.a;
@@ -762,13 +796,22 @@ void LoopEngine::closeRec(Track &tr, int64_t t) {
         clearTrack(tr);
         return;
     }
-    int64_t dur = tau - origin;
-    int64_t maxLen = base->size;
+    int64_t len = decideLength(tau - origin, base->size, tr.guided);
+    tr.len = (int) len;
+    tr.recTo = origin + len;
+}
+
+/**
+ * Longueur d'une nouvelle boucle de durée brute `dur`. La première boucle fixe le tempo (calée sur des
+ * mesures si elle est guidée par le clic, sinon libre avec tempo déduit) ; les suivantes sont calées
+ * selon `quantize`.
+ */
+int64_t LoopEngine::decideLength(int64_t dur, int64_t maxLen, bool guided) {
     int64_t minLen = sr_ / 10;
     int64_t len;
     if (!locked.load()) {
         int b = beats.load();
-        if (tr.guided) {
+        if (guided) {
             int64_t q = measureLen();
             int64_t k = std::max<int64_t>(1, std::llround((double) dur / q));
             while (k > 1 && k * q > maxLen) k--;
@@ -808,8 +851,7 @@ void LoopEngine::closeRec(Track &tr, int64_t t) {
         }
         if (loopLen.load() == 0) loopLen = (int) len;
     }
-    tr.len = (int) len;
-    tr.recTo = origin + len;
+    return len;
 }
 
 void LoopEngine::play(Track &tr, int64_t t) {

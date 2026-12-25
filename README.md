@@ -12,6 +12,7 @@ Interface en Kotlin et Jetpack Compose ; moteur audio temps réel en C++, avec [
 - **Synchronisation** des pistes suivantes sur la mesure, sur la longueur de la première boucle, ou libre.
 - **Effets sur le mix** : filtre passe-bas, delay calé sur le tempo, lo-fi.
 - **ALL START / STOP**, écoute du micro (MONITOR).
+- **Import** d'un fichier audio (MP3, M4A, WAV, OGG, FLAC…) dans une piste vide, calé sur le tempo comme un enregistrement.
 - **Mémoires** : sauvegarde et rechargement de sessions complètes.
 - **Sortie stéréo** ; **export WAV** stéréo du mix dans `Music/LoopStation`.
 - **Compensation de latence**, réglable à la main ou mesurée automatiquement.
@@ -70,6 +71,7 @@ Android 8.0 (API 26) minimum.
 | `kotlin/…/audio/LoopEngine.kt` | Façade Kotlin du moteur natif : lecture de l'état, envoi des commandes. |
 | `kotlin/…/audio/AudioIo.kt` | Ouverture, fermeture et reprise des flux audio. |
 | `kotlin/…/data/Storage.kt` | Mémoires de session et export WAV. |
+| `kotlin/…/data/AudioImport.kt` | Décodage d'un fichier audio importé (mono, fréquence du moteur). |
 | `kotlin/…/LoopViewModel.kt` | Réglages persistants, tap tempo, tâches de fond. |
 | `kotlin/…/ui/` | Interface Compose : écran principal, composants, dialogues. |
 
@@ -82,7 +84,8 @@ Toutes les pistes partagent un même transport (compteur de frames) : une piste 
 ## Limites connues
 
 - Entrée **mono** (micro) ; la stéréo vient du panoramique de chaque piste.
-- **2 minutes** maximum par boucle.
+- **2 minutes** maximum par boucle ; un fichier importé plus long est coupé.
+- Un fichier importé est réduit en mono et n'est pas étiré : il garde son propre tempo, seule sa longueur est calée.
 - Le tempo ne peut plus être modifié une fois la première boucle enregistrée (pas d'étirement temporel).
 - La latence dépend de l'appareil et du périphérique (très élevée en Bluetooth) : la mesure automatique reste nécessaire.
 - L'audio s'arrête quand l'application passe en arrière-plan ; les boucles restent en mémoire.

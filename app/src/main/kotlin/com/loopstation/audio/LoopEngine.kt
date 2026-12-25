@@ -26,6 +26,7 @@ internal object NativeBridge {
     external fun loadTrack(
         h: Long, track: Int, data: FloatArray, len: Int, origin: Long, volume: Float, pan: Float, reverse: Boolean,
     ): Boolean
+    external fun importTrack(h: Long, track: Int, data: FloatArray, len: Int): Boolean
     external fun loadCommit(h: Long, measureLen: Int, loopLen: Int, bpm: Float, beats: Int)
     external fun startAudio(h: Long, inputPreset: Int): String?
     external fun stopAudio(h: Long)
@@ -202,6 +203,12 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
         NativeBridge.loadCommit(handle, measureLen, loopLen, bpm, beats)
     }
 
+    /**
+     * Place un fichier décodé (mono, à [sampleRate]) dans une piste vide. Il fixe le tempo s'il est la
+     * première boucle, sinon sa longueur est calée selon [quantize]. Renvoie false si la piste est occupée.
+     */
+    fun importTrack(i: Int, samples: FloatArray): Boolean = NativeBridge.importTrack(handle, i, samples, samples.size)
+
     /** Mixage hors-ligne d'un cycle de la piste la plus longue, en stéréo entrelacée. */
     fun renderMix(): FloatArray? {
         val data = snapshotTracks().filterNotNull()
@@ -230,6 +237,9 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
     }
 
     companion object {
+        /** Durée maximale d'une boucle, en secondes (kMaxSeconds côté C++). */
+        const val MAX_SECONDS = 120
+
         @Volatile private var instance: LoopEngine? = null
 
         fun get(sampleRate: Int, trackCount: Int = 5): LoopEngine =

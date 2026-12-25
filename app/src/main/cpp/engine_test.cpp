@@ -226,6 +226,36 @@ static void sessionLoadRestoresTracks() {
     r.e.maintenance();
 }
 
+static void importSetsTempoThenFollowsQuantize() {
+    Rig r;
+    std::vector<float> file(150000, 0.2f);
+    // premier fichier : boucle libre de 2 s → 120 BPM, piste à l'arrêt tant que rien ne tourne
+    CHECK(r.e.importTrack(0, file.data(), 96000));
+    r.run(kBlock);
+    Track &t0 = r.e.tracks[0];
+    CHECK(t0.state == TrackState::Stopped);
+    CHECK(t0.len == 96000);
+    CHECK(r.e.locked);
+    CHECK_NEAR(r.e.bpm, 120, 0.01);
+    CHECK(!r.e.importTrack(0, file.data(), 96000));  // piste déjà occupée
+    r.e.allStartStop(); r.run(9600);
+    CHECK(t0.state == TrackState::Playing);
+    CHECK(r.outL.back() > 0.1f);
+    // fichiers suivants : calés sur la mesure, coupés ou complétés par du silence ; lus aussitôt
+    CHECK(r.e.importTrack(1, file.data(), 100000));
+    CHECK(r.e.importTrack(2, file.data(), 150000));
+    r.run(kBlock);
+    Track &t1 = r.e.tracks[1];
+    Track &t2 = r.e.tracks[2];
+    CHECK(t1.len == 96000);
+    CHECK(t2.len == 192000);
+    CHECK(t1.state == TrackState::Playing);
+    CHECK_NEAR(t2.buf.load()->data[100000], 0.2, 1e-6);
+    CHECK_NEAR(t2.buf.load()->data[170000], 0, 0);
+    r.e.maintenance(); r.run(kBlock); r.e.maintenance();
+    CHECK(t2.buf.load()->size == 192000);
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -253,6 +283,7 @@ int main() {
         {"panMovesTrackBetweenChannels", panMovesTrackBetweenChannels},
         {"stopAllClearAndRestart", stopAllClearAndRestart},
         {"sessionLoadRestoresTracks", sessionLoadRestoresTracks},
+        {"importSetsTempoThenFollowsQuantize", importSetsTempoThenFollowsQuantize},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {

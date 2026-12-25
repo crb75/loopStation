@@ -114,6 +114,12 @@ public:
     void maintenance();
     /** Copie la piste (overdub actif fusionné). Renvoie false si elle est vide ou en cours d'enregistrement. */
     bool snapshot(int i, std::vector<float> &out);
+    /**
+     * Place un fichier audio (mono, déjà à la fréquence du moteur) dans une piste vide. Comme pour un
+     * enregistrement, il fixe le tempo s'il est le premier, sinon sa longueur est calée selon `quantize`
+     * (complétée par du silence ou coupée). Renvoie false si la piste n'est pas vide ou faute de mémoire.
+     */
+    bool importTrack(int i, const float *data, int len);
     /** Chargement d'une session : loadTrack() pour chaque piste, puis loadCommit(). */
     bool loadTrack(int i, const float *data, int len, int64_t originT, float volume, float pan, bool reverse);
     void loadCommit(int measureLen, int loopLen, float bpm, int beats);
@@ -151,7 +157,7 @@ public:
 private:
     enum class CmdType {
         StartRec, CloseRec, StartDub, EndDub, Play, Stop, Clear, UndoRedo,
-        StopAll, StartAll, SwapBase, Load, Calibrate
+        StopAll, StartAll, SwapBase, Load, Calibrate, Import
     };
     struct LoadData {
         Block *buf[kMaxTracks] = {};
@@ -211,6 +217,7 @@ private:
     void addClick(int64_t tau0, int n);
     void startRec(Track &tr, int64_t t, Block *buf);
     void closeRec(Track &tr, int64_t t);
+    int64_t decideLength(int64_t dur, int64_t maxLen, bool guided);
     void play(Track &tr, int64_t t);
     void stop(Track &tr, int64_t t);
     void clearTrack(Track &tr);
