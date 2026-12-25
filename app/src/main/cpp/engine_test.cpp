@@ -1,5 +1,6 @@
 // Tests du moteur, exécutés sur la machine de développement : voir run_tests.sh.
 #include "LoopEngine.h"
+#include "Tempo.h"
 #include "TimeStretch.h"
 
 #include <cmath>
@@ -352,6 +353,90 @@ static void previewLoopsSegmentUntilStopped() {
     r.e.maintenance();
 }
 
+/** Boucle de batterie synthétique : un coup grave sur chaque temps, un coup aigu plus faible entre deux. */
+static std::vector<float> drumLoop(double bpm, double seconds) {
+    int n = (int) (seconds * kSr);
+    std::vector<float> x(n, 0.f);
+    double beat = 60.0 / bpm * kSr;
+    for (int k = 0; k * beat / 2 < n; k++) {
+        int start = (int) (k * beat / 2);
+        bool onBeat = k % 2 == 0;
+        double f = onBeat ? 90 : 3000, amp = onBeat ? 0.8 : 0.35, decay = onBeat ? 0.05 : 0.015;
+        for (int i = 0; i < kSr / 5 && start + i < n; i++) {
+            x[start + i] += (float) (amp * std::exp(-i / (decay * kSr)) * std::sin(2 * M_PI * f * i / kSr));
+        }
+    }
+    return x;
+}
+
+static void tempoDetectionFindsBeat() {
+    for (double bpm : {85.0, 100.0, 128.0}) {
+        auto x = drumLoop(bpm, 12);
+        float found = detectTempo(x.data(), (int) x.size(), kSr);
+        CHECK_NEAR(found, bpm, bpm * 0.005);  // à 0,5 % près
+    }
+    // pas de pulsation : son tenu, silence, ou extrait trop court
+    std::vector<float> tone(kSr * 6);
+    for (size_t i = 0; i < tone.size(); i++) tone[i] = 0.5f * (float) std::sin(2 * M_PI * 440.0 * i / kSr);
+    CHECK(detectTempo(tone.data(), (int) tone.size(), kSr) == 0);
+    std::vector<float> silence(kSr * 6, 0.f);
+    CHECK(detectTempo(silence.data(), (int) silence.size(), kSr) == 0);
+    auto shortLoop = drumLoop(120, 1.5);
+    CHECK(detectTempo(shortLoop.data(), (int) shortLoop.size(), kSr) == 0);
+}
+
+static void importUsesDetectedTempo() {
+    Rig r;
+    // projet à 120 BPM : une mesure de 4 temps = 96000 frames
+    auto base = drumLoop(120, 2);
+    CHECK_NEAR(r.e.importTrack(0, base.data(), 96000, true), 1, 1e-6);
+    r.run(kBlock);
+    CHECK(r.e.tracks[0].len == 96000);
+    // Extrait à 100 BPM de 2,5 mesures (6 s), coupé n'importe où. Sans tempo connu, il serait étiré
+    // vers 3 mesures (faux tempo) ; avec, il est ramené à 120 BPM (5 s = 2,5 mesures) puis calé.
+    auto clip = drumLoop(100, 6);
+    float ratio = r.e.importTrack(1, clip.data(), (int) clip.size(), true, 100);
+    CHECK_NEAR(ratio, 100.0 / 120, 1e-3);
+    r.run(kBlock);
+    Track &t1 = r.e.tracks[1];
+    CHECK(t1.len == 96000 * 3 || t1.len == 96000 * 2);  // 2,5 mesures : arrondi à la mesure, complété ou coupé
+    float found = detectTempo(t1.buf.load()->data, 96000 * 2, kSr);
+    CHECK_NEAR(found, 120, 1.5);  // le contenu est bien au tempo du projet
+    // Un extrait d'exactement 2 mesures à 100 BPM tombe pile : longueur exacte, sans silence ajouté.
+    auto twoBars = drumLoop(100, 4.8);
+    ratio = r.e.importTrack(2, twoBars.data(), (int) twoBars.size(), true, 100);
+    CHECK_NEAR(ratio, 192000.0 / twoBars.size(), 1e-4);
+    r.run(kBlock);
+    CHECK(r.e.tracks[2].len == 192000);
+    // Tempo détecté à l'octave (200 au lieu de 100) : même résultat.
+    r.e.clear(2); r.run(kBlock);
+    ratio = r.e.importTrack(2, twoBars.data(), (int) twoBars.size(), true, 200);
+    CHECK_NEAR(ratio, 192000.0 / twoBars.size(), 1e-4);
+    r.run(kBlock);
+    r.e.maintenance();
+}
+
+static void firstImportUsesDetectedTempoToCountMeasures() {
+    // Boucle de 4 s. Sans indication, le moteur y voit 2 mesures à 120 BPM ;
+    // si le fichier est détecté à 60 BPM, c'est une seule mesure.
+    std::vector<float> x(192000, 0.1f);
+    {
+        Rig r;
+        r.e.importTrack(0, x.data(), 192000, true, 0);
+        r.run(kBlock);
+        CHECK_NEAR(r.e.bpm, 120, 0.01);
+        CHECK(r.e.measureLen() == 96000);
+    }
+    {
+        Rig r;
+        r.e.importTrack(0, x.data(), 192000, true, 62);
+        r.run(kBlock);
+        CHECK_NEAR(r.e.bpm, 60, 0.01);
+        CHECK(r.e.measureLen() == 192000);
+        CHECK(r.e.tracks[0].len == 192000);
+    }
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -383,6 +468,9 @@ int main() {
         {"timeStretchKeepsPitchAndLevel", timeStretchKeepsPitchAndLevel},
         {"importStretchesFileToWholeMeasures", importStretchesFileToWholeMeasures},
         {"previewLoopsSegmentUntilStopped", previewLoopsSegmentUntilStopped},
+        {"tempoDetectionFindsBeat", tempoDetectionFindsBeat},
+        {"importUsesDetectedTempo", importUsesDetectedTempo},
+        {"firstImportUsesDetectedTempoToCountMeasures", firstImportUsesDetectedTempoToCountMeasures},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {

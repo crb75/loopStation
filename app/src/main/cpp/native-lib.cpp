@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "LoopEngine.h"
+#include "Tempo.h"
 
 using loop::LoopEngine;
 
@@ -282,13 +283,26 @@ Java_com_loopstation_audio_NativeBridge_loadTrack(JNIEnv *env, jobject, jlong h,
 
 JNIEXPORT jfloat JNICALL
 Java_com_loopstation_audio_NativeBridge_importTrack(JNIEnv *env, jobject, jlong h, jint track, jfloatArray data,
-                                                    jint len, jboolean stretch) {
+                                                    jint len, jboolean stretch, jfloat sourceBpm) {
     if (!data || len <= 0 || env->GetArrayLength(data) < len) return 0;
     jfloat *p = env->GetFloatArrayElements(data, nullptr);
     if (!p) return 0;
-    float ratio = app(h)->engine.importTrack(track, p, len, stretch);
+    float ratio = app(h)->engine.importTrack(track, p, len, stretch, sourceBpm);
     env->ReleaseFloatArrayElements(data, p, JNI_ABORT);
     return ratio;
+}
+
+/** Tempo estimé du fichier en BPM, ou 0 s'il n'a pas de pulsation détectable. */
+JNIEXPORT jfloat JNICALL
+Java_com_loopstation_audio_NativeBridge_detectTempo(JNIEnv *env, jobject, jfloatArray data, jint sampleRate) {
+    if (!data) return 0;
+    jsize len = env->GetArrayLength(data);
+    // accès direct au tableau, sans copie : le calcul est court et n'appelle pas la machine virtuelle
+    auto *p = static_cast<jfloat *>(env->GetPrimitiveArrayCritical(data, nullptr));
+    if (!p) return 0;
+    float bpm = loop::detectTempo(p, len, sampleRate);
+    env->ReleasePrimitiveArrayCritical(data, p, JNI_ABORT);
+    return bpm;
 }
 
 /** Pré-écoute en boucle de data[offset, offset + len) ; data nul = arrêt. */

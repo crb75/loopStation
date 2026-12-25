@@ -12,7 +12,10 @@ Interface en Kotlin et Jetpack Compose ; moteur audio temps réel en C++, avec [
 - **Synchronisation** des pistes suivantes sur la mesure, sur la longueur de la première boucle, ou libre.
 - **Effets sur le mix** : filtre passe-bas, delay calé sur le tempo, lo-fi.
 - **ALL START / STOP**, écoute du micro (MONITOR).
-- **Import** d'un fichier audio (MP3, M4A, WAV, OGG, FLAC…) dans une piste vide : un écran de découpe permet de choisir le segment à garder (curseurs de début et de fin sur la forme d'onde, réécoute en boucle à chaque déplacement), avec **étirement temporel** : le fichier est calé sur un nombre entier de mesures sans changer de hauteur (désactivable dans les réglages).
+- **Import** d'un fichier audio (MP3, M4A, WAV, OGG, FLAC…) dans une piste vide :
+  - un écran de découpe permet de choisir le segment à garder (curseurs de début et de fin sur la forme d'onde, réécoute en boucle à chaque déplacement) ;
+  - le **tempo du fichier est détecté** automatiquement et affiché, avec le nombre de temps du segment ;
+  - le segment est **étiré** sans changer de hauteur pour passer au tempo du projet (désactivable dans les réglages).
 - **Mémoires** : sauvegarde et rechargement de sessions complètes.
 - **Sortie stéréo** ; **export WAV** stéréo du mix dans `Music/LoopStation`.
 - **Compensation de latence**, réglable à la main ou mesurée automatiquement.
@@ -66,6 +69,7 @@ Android 8.0 (API 26) minimum.
 | Fichier | Rôle |
 | --- | --- |
 | `cpp/LoopEngine.h`, `.cpp` | Cœur du looper en C++, indépendant d'Android : transport, pistes, enregistrement, overdub, métronome, effets, calibration. |
+| `cpp/Tempo.h`, `.cpp` | Détection du tempo des fichiers importés (courbe d'attaques + autocorrélation). |
 | `cpp/TimeStretch.h`, `.cpp` | Étirement temporel hors-ligne (WSOLA) des fichiers importés. |
 | `cpp/native-lib.cpp` | Flux Oboe (micro + sortie stéréo dans un même callback temps réel) et pont JNI. |
 | `cpp/engine_test.cpp` | Tests du moteur. |
@@ -87,7 +91,8 @@ Toutes les pistes partagent un même transport (compteur de frames) : une piste 
 - Entrée **mono** (micro) ; la stéréo vient du panoramique de chaque piste.
 - **2 minutes** maximum par boucle. À l'import, seules les 5 premières minutes du fichier sont chargées pour la découpe.
 - Un fichier importé est réduit en mono.
-- L'étirement suppose que le fichier est une boucle d'un nombre entier de mesures ; il ne détecte pas son tempo. Au-delà d'environ ±30 % de variation de vitesse, des artefacts s'entendent.
+- La détection de tempo peut se tromper d'un facteur 2 (sans conséquence sur l'étirement) et échoue sur les sons sans pulsation nette ; le fichier est alors étiré vers le nombre entier de mesures le plus proche.
+- Au-delà d'environ ±30 % de variation de vitesse, l'étirement produit des artefacts audibles.
 - Le tempo ne peut plus être modifié une fois la première boucle enregistrée (pas d'étirement temporel).
 - La latence dépend de l'appareil et du périphérique (très élevée en Bluetooth) : la mesure automatique reste nécessaire.
 - L'audio s'arrête quand l'application passe en arrière-plan ; les boucles restent en mémoire.

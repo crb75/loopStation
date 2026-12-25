@@ -185,11 +185,22 @@ fun TrimDialog(vm: LoopViewModel, pending: LoopViewModel.PendingImport, tick: St
                 Spacer(Modifier.weight(1f))
                 Text("Fin ${formatTime(end, sr)}", color = Red, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
             }
-            val measures = if (engine.locked && engine.measureLen > 0) len.toFloat() / engine.measureLen else 0f
-            Text(
-                "Durée %.2f s".format(len.toFloat() / sr) + if (measures > 0f) " · %.2f mesure(s) au tempo actuel".format(measures) else "",
-                color = TextHi, fontSize = 13.sp,
-            )
+            Text("Durée %.2f s".format(len.toFloat() / sr), color = TextHi, fontSize = 13.sp)
+            if (pending.bpm > 0f) {
+                // nombre de temps du segment au tempo du fichier : un nombre rond donne une boucle qui tombe juste
+                val beatCount = len.toFloat() / sr * pending.bpm / 60f
+                Text(
+                    "Tempo détecté : %.1f BPM · segment de %.1f temps".format(pending.bpm, beatCount) +
+                        if (engine.locked) " · sera calé sur %.1f BPM".format(engine.bpm) else "",
+                    color = Cyan, fontSize = 12.sp,
+                )
+            } else {
+                val measures = if (engine.locked && engine.measureLen > 0) len.toFloat() / engine.measureLen else 0f
+                Text(
+                    "Tempo non détecté" + if (measures > 0f) " · %.2f mesure(s) au tempo actuel".format(measures) else "",
+                    color = TextDim, fontSize = 12.sp,
+                )
+            }
 
             // réglage fin, par pas de 10 ms
             val nudge = sr / 100

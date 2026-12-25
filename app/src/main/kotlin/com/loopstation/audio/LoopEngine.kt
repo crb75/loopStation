@@ -26,7 +26,8 @@ internal object NativeBridge {
     external fun loadTrack(
         h: Long, track: Int, data: FloatArray, len: Int, origin: Long, volume: Float, pan: Float, reverse: Boolean,
     ): Boolean
-    external fun importTrack(h: Long, track: Int, data: FloatArray, len: Int, stretch: Boolean): Float
+    external fun importTrack(h: Long, track: Int, data: FloatArray, len: Int, stretch: Boolean, sourceBpm: Float): Float
+    external fun detectTempo(data: FloatArray, sampleRate: Int): Float
     external fun preview(h: Long, data: FloatArray?, offset: Int, len: Int)
     external fun loadCommit(h: Long, measureLen: Int, loopLen: Int, bpm: Float, beats: Int)
     external fun startAudio(h: Long, inputPreset: Int): String?
@@ -206,13 +207,17 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
     }
 
     /**
-     * Place un fichier décodé (mono, à [sampleRate]) dans une piste vide. Premier son du projet, il fixe
-     * le tempo ; sinon sa longueur est calée selon [quantize] : avec [stretch] il est étiré sans changer
-     * de hauteur pour durer un nombre entier de mesures, sans [stretch] il est complété ou coupé.
+     * Place un fichier décodé (mono, à [sampleRate]) dans une piste vide. [sourceBpm] est son tempo s'il
+     * est connu (voir [detectTempo]), sinon 0. Premier son du projet, il fixe le tempo ; sinon, avec
+     * [stretch], il est étiré sans changer de hauteur pour passer au tempo du projet (ou, sans tempo
+     * connu, vers le nombre entier de mesures le plus proche), et sans [stretch] complété ou coupé.
      * Renvoie le rapport d'étirement appliqué (1 = inchangé), ou 0 si la piste est occupée.
      */
-    fun importTrack(i: Int, samples: FloatArray, stretch: Boolean): Float =
-        NativeBridge.importTrack(handle, i, samples, samples.size, stretch)
+    fun importTrack(i: Int, samples: FloatArray, stretch: Boolean, sourceBpm: Float = 0f): Float =
+        NativeBridge.importTrack(handle, i, samples, samples.size, stretch, sourceBpm)
+
+    /** Tempo estimé d'un enregistrement en BPM (juste à un facteur 2 près), ou 0 sans pulsation détectable. */
+    fun detectTempo(samples: FloatArray): Float = NativeBridge.detectTempo(samples, sampleRate)
 
     /** Pré-écoute : joue en boucle `samples[offset, offset + len)` par-dessus le mix. */
     fun previewStart(samples: FloatArray, offset: Int, len: Int) = NativeBridge.preview(handle, samples, offset, len)

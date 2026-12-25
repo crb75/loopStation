@@ -116,14 +116,21 @@ public:
     bool snapshot(int i, std::vector<float> &out);
     /**
      * Place un fichier audio (mono, déjà à la fréquence du moteur) dans une piste vide.
-     * Premier son du projet, il fixe le tempo. Sinon sa longueur est calée selon `quantize` :
-     * avec `stretch`, il est étiré ou comprimé (sans changer de hauteur) pour durer un nombre entier
-     * de mesures — ou une fraction, 1/2, 1/4, 1/8, s'il est court ; sans `stretch`, il est complété
-     * par du silence ou coupé.
+     * `sourceBpm` est le tempo du fichier s'il est connu (voir detectTempo), sinon 0.
+     *
+     * Premier son du projet, il fixe le tempo ; `sourceBpm` sert alors à compter ses mesures.
+     * Sinon sa longueur est calée selon `quantize` :
+     *  - avec `stretch` et un tempo connu, il est étiré (sans changer de hauteur) pour passer au tempo
+     *    du projet, à un facteur 2 près ; s'il tombe alors à moins de 4 % d'un nombre entier de
+     *    mesures il est ajusté pour durer exactement cela, sinon complété par du silence ou coupé ;
+     *  - avec `stretch` sans tempo connu, il est étiré vers le nombre entier de mesures le plus proche
+     *    (ou 1/2, 1/4, 1/8 de mesure s'il est court) ;
+     *  - sans `stretch`, il est complété par du silence ou coupé.
      * Renvoie le rapport d'étirement appliqué (1 = inchangé), ou 0 si la piste n'est pas vide ou
      * faute de mémoire.
      */
-    float importTrack(int i, const float *data, int len, bool stretch = false);
+    float importTrack(int i, const float *data, int len, bool stretch = false, float sourceBpm = 0);
+
     /**
      * Pré-écoute : joue `data` en boucle par-dessus le mix, jusqu'à previewStop() ou un nouvel appel.
      * Sert à écouter un segment de fichier avant de l'importer.
@@ -190,6 +197,7 @@ private:
         Block *b = nullptr;
         int len = 0;
         bool exact = false;  // Import : longueur déjà calée, à prendre telle quelle
+        float bpmHint = 0;   // Import : tempo du fichier s'il est connu
         LoadData *load = nullptr;
     };
     struct Garbage {
@@ -231,7 +239,7 @@ private:
     void addClick(int64_t tau0, int n);
     void startRec(Track &tr, int64_t t, Block *buf);
     void closeRec(Track &tr, int64_t t);
-    int64_t decideLength(int64_t dur, int64_t maxLen, bool guided);
+    int64_t decideLength(int64_t dur, int64_t maxLen, bool guided, float bpmHint = 0);
     void play(Track &tr, int64_t t);
     void stop(Track &tr, int64_t t);
     void clearTrack(Track &tr);

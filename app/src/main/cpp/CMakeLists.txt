@@ -9,6 +9,7 @@ find_package(oboe REQUIRED CONFIG)
 add_library(loopstation SHARED
         LoopEngine.cpp
         TimeStretch.cpp
+        Tempo.cpp
         native-lib.cpp)
 
 target_compile_options(loopstation PRIVATE -Wall -Wextra -O2)

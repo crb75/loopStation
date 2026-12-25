@@ -132,7 +132,11 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Fichier décodé en attente de découpe : l'utilisateur choisit le segment à garder. */
-    class PendingImport(val track: Int, val samples: FloatArray, val truncated: Boolean)
+    class PendingImport(
+        val track: Int, val samples: FloatArray, val truncated: Boolean,
+        /** Tempo détecté sur l'ensemble du fichier, 0 s'il n'a pas de pulsation nette. */
+        val bpm: Float,
+    )
 
     var pendingImport by mutableStateOf<PendingImport?>(null)
         private set
@@ -140,7 +144,7 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
     /** Décode un fichier audio choisi par l'utilisateur, puis ouvre l'écran de découpe pour la piste [track]. */
     fun importAudio(track: Int, uri: Uri) = background {
         val audio = AudioImport.decode(getApplication(), uri, engine.sampleRate, IMPORT_MAX_SECONDS)
-        pendingImport = PendingImport(track, audio.samples, audio.truncated)
+        pendingImport = PendingImport(track, audio.samples, audio.truncated, engine.detectTempo(audio.samples))
         null
     }
 
@@ -164,7 +168,7 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
         pendingImport = null
         val track = p.track
         background {
-            val ratio = engine.importTrack(track, p.samples.copyOfRange(start, end), stretchImport)
+            val ratio = engine.importTrack(track, p.samples.copyOfRange(start, end), stretchImport, p.bpm)
             if (ratio == 0f) return@background "Import impossible : la piste ${track + 1} n'est pas vide"
             // rapport de durée → variation de vitesse, plus parlante pour un musicien
             val speed = (1f / ratio - 1f) * 100f

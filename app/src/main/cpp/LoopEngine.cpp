@@ -371,46 +371,65 @@ bool LoopEngine::loadTrack(int i, const float *data, int len, int64_t originT, f
     return true;
 }
 
-float LoopEngine::importTrack(int i, const float *data, int len, bool stretch) {
+float LoopEngine::importTrack(int i, const float *data, int len, bool stretch, float sourceBpm) {
     if (i < 0 || i >= trackCount_ || len <= 0) return 0;
     if (tracks[i].state.load() != TrackState::Empty) return 0;
     len = std::min(len, maxFrames());
 
-    // Longueur cible de l'étirement : le multiple (ou la fraction) de mesure le plus proche en proportion.
+    // `target` : longueur après étirement (0 = pas d'étirement). `exact` : elle tombe sur des mesures entières.
     int64_t target = 0;
+    bool exact = false;
     Quantize q = quantize.load();
     if (stretch && locked.load() && q != Quantize::Off) {
         int64_t unit = (q == Quantize::Loop && loopLen.load() > 0) ? loopLen.load() : measureLen();
-        double best = 1e30;
-        auto consider = [&](int64_t cand) {
-            if (cand < sr_ / 10 || cand > maxFrames()) return;
-            double d = std::fabs(std::log((double) cand / len));
-            if (d < best) { best = d; target = cand; }
+        // multiple (ou fraction exacte) de l'unité le plus proche de `from`, en proportion
+        auto nearest = [&](double from) {
+            int64_t found = 0;
+            double best = 1e30;
+            auto consider = [&](int64_t cand) {
+                if (cand < sr_ / 10 || cand > maxFrames()) return;
+                double d = std::fabs(std::log((double) cand / from));
+                if (d < best) { best = d; found = cand; }
+            };
+            for (int div = 8; div >= 2; div /= 2) {
+                if (unit % div == 0) consider(unit / div);  // fraction exacte seulement, pour rester en phase
+            }
+            int64_t k = std::max<int64_t>(1, (int64_t) (from / unit));
+            consider(k * unit);
+            consider((k + 1) * unit);
+            return found;
         };
-        for (int div = 8; div >= 2; div /= 2) {
-            if (unit % div == 0) consider(unit / div);  // fraction exacte seulement, pour rester en phase
+        if (sourceBpm > 0) {
+            // passage au tempo du projet ; un facteur 2 est musicalement neutre, on prend le plus doux
+            double ratio = sourceBpm / bpm.load();
+            while (ratio >= 1.4142) ratio /= 2;
+            while (ratio < 0.7071) ratio *= 2;
+            double atTempo = std::min<double>(len * ratio, maxFrames());
+            int64_t snapped = nearest(atTempo);
+            if (snapped > 0 && std::fabs((double) snapped / atTempo - 1) <= 0.04) {
+                target = snapped;
+                exact = true;
+            } else {
+                target = std::max<int64_t>((int64_t) std::llround(atTempo), sr_ / 10);
+            }
+        } else {
+            target = nearest(len);
+            exact = target > 0;
         }
-        int64_t k = std::max<int64_t>(1, len / unit);
-        consider(k * unit);
-        consider((k + 1) * unit);
     }
 
     // Le calcul peut prendre une seconde ou deux : il se fait hors du verrou, pour ne pas bloquer les boutons.
-    Block *b;
-    if (target > 0) {
-        b = Block::make((int) target);
-        if (!b) return 0;
-        if (target == len) {
-            std::memcpy(b->data, data, sizeof(float) * len);
-        } else if (!timeStretch(data, len, b->data, (int) target, sr_)) {
+    // marge pour compléter jusqu'à la prochaine mesure ou boucle quand la longueur n'est pas exacte
+    int64_t content = target > 0 ? target : len;
+    int64_t margin = exact ? 0 : std::max(std::max(measureLen(), loopLen.load()), sr_ / 10);
+    Block *b = Block::make((int) std::min<int64_t>(content + margin, std::max<int64_t>(content, maxFrames())));
+    if (!b) return 0;
+    if (target > 0 && target != len) {
+        if (!timeStretch(data, len, b->data, (int) target, sr_)) {
             Block::free(b);
             return 0;
         }
     } else {
-        // marge pour compléter jusqu'à la prochaine mesure ou boucle
-        int64_t margin = std::max(std::max(measureLen(), loopLen.load()), sr_ / 10);
-        b = Block::make((int) std::min<int64_t>(len + margin, maxFrames()));
-        if (!b) return 0;
         std::memcpy(b->data, data, sizeof(float) * len);
     }
 
@@ -419,10 +438,11 @@ float LoopEngine::importTrack(int i, const float *data, int len, bool stretch) {
     c.type = CmdType::Import;
     c.track = i;
     c.a = b;
-    c.len = target > 0 ? (int) target : len;
-    c.exact = target > 0;
+    c.len = (int) content;
+    c.exact = exact;
+    c.bpmHint = sourceBpm;
     if (!post(c)) return 0;
-    return target > 0 ? (float) target / len : 1.f;
+    return (float) content / len;
 }
 
 bool LoopEngine::previewStart(const float *data, int len) {
@@ -793,7 +813,7 @@ void LoopEngine::drainCommands() {
                     discard(c.a);
                     break;
                 }
-                int len = (c.exact && locked.load()) ? c.len : (int) decideLength(c.len, c.a->size, false);
+                int len = (c.exact && locked.load()) ? c.len : (int) decideLength(c.len, c.a->size, false, c.bpmHint);
                 // au-delà du fichier, le tampon est déjà à zéro : le silence complète la mesure
                 fadeEdges(c.a->data, len);
                 tr.buf = c.a;
@@ -888,7 +908,7 @@ void LoopEngine::closeRec(Track &tr, int64_t t) {
  * mesures si elle est guidée par le clic, sinon libre avec tempo déduit) ; les suivantes sont calées
  * selon `quantize`.
  */
-int64_t LoopEngine::decideLength(int64_t dur, int64_t maxLen, bool guided) {
+int64_t LoopEngine::decideLength(int64_t dur, int64_t maxLen, bool guided, float bpmHint) {
     int64_t minLen = sr_ / 10;
     int64_t len;
     if (!locked.load()) {
@@ -906,6 +926,14 @@ int64_t LoopEngine::decideLength(int64_t dur, int64_t maxLen, bool guided) {
             int shift = 0;  // boucle = 2^shift mesures
             while (60.0 * sr_ * b / meas < 70) { meas /= 2; shift++; }
             while (60.0 * sr_ * b / meas >= 140) { meas *= 2; shift--; }
+            if (bpmHint > 0) {
+                // tempo du fichier connu : entre ce découpage, deux fois plus de mesures ou deux fois moins,
+                // on garde celui dont le tempo s'en approche le plus
+                double derived = 60.0 * sr_ * b / meas;
+                double same = std::fabs(std::log(derived / bpmHint));
+                if (std::fabs(std::log(derived * 2 / bpmHint)) < same) { meas /= 2; shift++; }
+                else if (std::fabs(std::log(derived / 2 / bpmHint)) < same) { meas *= 2; shift--; }
+            }
             if (shift > 0) {
                 int64_t m = len >> shift;
                 len = m << shift;  // mesure entière, pour éviter toute dérive
