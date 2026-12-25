@@ -12,6 +12,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,6 +75,18 @@ fun SettingsDialog(vm: LoopViewModel, tick: State<Long>, onClose: () -> Unit) {
 
                 Text("Volume du clic", fontWeight = FontWeight.SemiBold, color = TextHi)
                 Slider(value = engine.clickVolume, onValueChange = { engine.clickVolume = it })
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Étirer les fichiers importés", fontWeight = FontWeight.SemiBold, color = TextHi)
+                        Text(
+                            "Cale le fichier sur un nombre entier de mesures, sans changer sa hauteur. " +
+                                "Désactivé, il est complété par du silence ou coupé.",
+                            fontSize = 12.sp,
+                        )
+                    }
+                    Switch(checked = vm.stretchImport, onCheckedChange = { vm.updateStretchImport(it) })
+                }
 
                 Text(
                     "Conseil : jouez au casque. Sur haut-parleur, le micro réenregistre les boucles et le clic " +

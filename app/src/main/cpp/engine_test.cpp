@@ -1,5 +1,6 @@
 // Tests du moteur, exécutés sur la machine de développement : voir run_tests.sh.
 #include "LoopEngine.h"
+#include "TimeStretch.h"
 
 #include <cmath>
 #include <cstdio>
@@ -256,6 +257,78 @@ static void importSetsTempoThenFollowsQuantize() {
     CHECK(t2.buf.load()->size == 192000);
 }
 
+/** Fréquence estimée par comptage des passages par zéro montants, et niveau efficace. */
+static void measure(const float *x, int from, int to, double &freq, double &rms) {
+    int crossings = 0;
+    double sum = 0;
+    for (int i = from + 1; i < to; i++) {
+        if (x[i - 1] < 0 && x[i] >= 0) crossings++;
+        sum += x[i] * x[i];
+    }
+    freq = (double) crossings * kSr / (to - from - 1);
+    rms = std::sqrt(sum / (to - from - 1));
+}
+
+static void timeStretchKeepsPitchAndLevel() {
+    const int inLen = 96000;
+    std::vector<float> in(inLen);
+    for (int i = 0; i < inLen; i++) in[i] = 0.5f * (float) std::sin(2 * M_PI * 440.0 * i / kSr);
+    for (double ratio : {0.75, 1.0, 1.3}) {
+        int outLen = (int) (inLen * ratio);
+        std::vector<float> out(outLen, 9.f);
+        CHECK(timeStretch(in.data(), inLen, out.data(), outLen, kSr));
+        double freq, rms;
+        measure(out.data(), 0, outLen, freq, rms);
+        CHECK_NEAR(freq, 440, 440 * 0.01);         // la hauteur ne bouge pas
+        CHECK_NEAR(rms, 0.5 / std::sqrt(2.0), 0.02);  // ni le niveau moyen
+        // pas de trou ni de pic : le niveau reste stable par tranches de 50 ms, début et fin compris
+        for (int a = 0; a + 2400 <= outLen; a += 2400) {
+            measure(out.data(), a, a + 2400, freq, rms);
+            CHECK(rms > 0.28 && rms < 0.42);
+        }
+    }
+    // rapport 1 : le signal ressort identique
+    std::vector<float> same(inLen);
+    CHECK(timeStretch(in.data(), inLen, same.data(), inLen, kSr));
+    for (int i = 0; i < inLen - 2000; i += 997) CHECK_NEAR(same[i], in[i], 1e-4);
+}
+
+static void importStretchesFileToWholeMeasures() {
+    Rig r;
+    std::vector<float> tone(200000);
+    for (size_t i = 0; i < tone.size(); i++) tone[i] = 0.5f * (float) std::sin(2 * M_PI * 440.0 * i / kSr);
+    // la première boucle fixe le tempo (2 s = 1 mesure à 120 BPM) : jamais étirée
+    CHECK_NEAR(r.e.importTrack(0, tone.data(), 96000, true), 1, 1e-6);
+    r.run(kBlock);
+    CHECK(r.e.tracks[0].len == 96000);
+    // 1,7 s → étiré à 1 mesure ; 3,5 s → étiré à 2 mesures ; plus bas, 0,9 s → demi-mesure
+    CHECK_NEAR(r.e.importTrack(1, tone.data(), 81600, true), 96000.0 / 81600, 1e-4);
+    CHECK_NEAR(r.e.importTrack(2, tone.data(), 168000, true), 192000.0 / 168000, 1e-4);
+    r.run(kBlock);
+    Track &t1 = r.e.tracks[1];
+    Track &t2 = r.e.tracks[2];
+    CHECK(t1.len == 96000);
+    CHECK(t2.len == 192000);
+    double freq, rms;
+    measure(t1.buf.load()->data, 80000, 95000, freq, rms);  // la fin est du son, pas du silence
+    CHECK_NEAR(freq, 440, 5);
+    CHECK(rms > 0.3);
+    measure(t2.buf.load()->data, 170000, 191000, freq, rms);
+    CHECK_NEAR(freq, 440, 5);
+    CHECK(rms > 0.3);
+    r.e.clear(2); r.run(kBlock);
+    CHECK_NEAR(r.e.importTrack(2, tone.data(), 43200, true), 48000.0 / 43200, 1e-4);
+    r.run(kBlock);
+    CHECK(t2.len == 48000);
+    // en mode libre, le fichier garde sa longueur
+    r.e.clear(2); r.run(kBlock);
+    r.e.quantize = Quantize::Off;
+    CHECK_NEAR(r.e.importTrack(2, tone.data(), 81600, true), 1, 1e-6);
+    r.run(kBlock);
+    CHECK(t2.len == 81600);
+    r.e.maintenance();
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -284,6 +357,8 @@ int main() {
         {"stopAllClearAndRestart", stopAllClearAndRestart},
         {"sessionLoadRestoresTracks", sessionLoadRestoresTracks},
         {"importSetsTempoThenFollowsQuantize", importSetsTempoThenFollowsQuantize},
+        {"timeStretchKeepsPitchAndLevel", timeStretchKeepsPitchAndLevel},
+        {"importStretchesFileToWholeMeasures", importStretchesFileToWholeMeasures},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {

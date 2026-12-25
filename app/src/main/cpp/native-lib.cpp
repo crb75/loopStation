@@ -279,15 +279,15 @@ Java_com_loopstation_audio_NativeBridge_loadTrack(JNIEnv *env, jobject, jlong h,
     return ok;
 }
 
-JNIEXPORT jboolean JNICALL
+JNIEXPORT jfloat JNICALL
 Java_com_loopstation_audio_NativeBridge_importTrack(JNIEnv *env, jobject, jlong h, jint track, jfloatArray data,
-                                                    jint len) {
-    if (!data || len <= 0 || env->GetArrayLength(data) < len) return JNI_FALSE;
+                                                    jint len, jboolean stretch) {
+    if (!data || len <= 0 || env->GetArrayLength(data) < len) return 0;
     jfloat *p = env->GetFloatArrayElements(data, nullptr);
-    if (!p) return JNI_FALSE;
-    bool ok = app(h)->engine.importTrack(track, p, len);
+    if (!p) return 0;
+    float ratio = app(h)->engine.importTrack(track, p, len, stretch);
     env->ReleaseFloatArrayElements(data, p, JNI_ABORT);
-    return ok;
+    return ratio;
 }
 
 JNIEXPORT void JNICALL

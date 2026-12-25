@@ -26,7 +26,7 @@ internal object NativeBridge {
     external fun loadTrack(
         h: Long, track: Int, data: FloatArray, len: Int, origin: Long, volume: Float, pan: Float, reverse: Boolean,
     ): Boolean
-    external fun importTrack(h: Long, track: Int, data: FloatArray, len: Int): Boolean
+    external fun importTrack(h: Long, track: Int, data: FloatArray, len: Int, stretch: Boolean): Float
     external fun loadCommit(h: Long, measureLen: Int, loopLen: Int, bpm: Float, beats: Int)
     external fun startAudio(h: Long, inputPreset: Int): String?
     external fun stopAudio(h: Long)
@@ -204,10 +204,13 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
     }
 
     /**
-     * Place un fichier décodé (mono, à [sampleRate]) dans une piste vide. Il fixe le tempo s'il est la
-     * première boucle, sinon sa longueur est calée selon [quantize]. Renvoie false si la piste est occupée.
+     * Place un fichier décodé (mono, à [sampleRate]) dans une piste vide. Premier son du projet, il fixe
+     * le tempo ; sinon sa longueur est calée selon [quantize] : avec [stretch] il est étiré sans changer
+     * de hauteur pour durer un nombre entier de mesures, sans [stretch] il est complété ou coupé.
+     * Renvoie le rapport d'étirement appliqué (1 = inchangé), ou 0 si la piste est occupée.
      */
-    fun importTrack(i: Int, samples: FloatArray): Boolean = NativeBridge.importTrack(handle, i, samples, samples.size)
+    fun importTrack(i: Int, samples: FloatArray, stretch: Boolean): Float =
+        NativeBridge.importTrack(handle, i, samples, samples.size, stretch)
 
     /** Mixage hors-ligne d'un cycle de la piste la plus longue, en stéréo entrelacée. */
     fun renderMix(): FloatArray? {

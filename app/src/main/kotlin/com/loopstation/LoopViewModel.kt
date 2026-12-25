@@ -32,6 +32,15 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
     var busy by mutableStateOf(false)
         private set
 
+    /** Étirer les fichiers importés pour les caler sur le tempo. */
+    var stretchImport by mutableStateOf(prefs.getBoolean("stretchImport", true))
+        private set
+
+    fun updateStretchImport(on: Boolean) {
+        stretchImport = on
+        prefs.edit().putBoolean("stretchImport", on).apply()
+    }
+
     private val taps = ArrayList<Long>()
 
     init {
@@ -125,10 +134,15 @@ class LoopViewModel(app: Application) : AndroidViewModel(app) {
     /** Décode un fichier audio choisi par l'utilisateur et le place dans la piste [track]. */
     fun importAudio(track: Int, uri: Uri) = background {
         val audio = AudioImport.decode(getApplication(), uri, engine.sampleRate, LoopEngine.MAX_SECONDS)
-        when {
-            !engine.importTrack(track, audio.samples) -> "Import impossible : la piste ${track + 1} n'est pas vide"
-            audio.truncated -> "Fichier importé dans la piste ${track + 1}, coupé à 2 minutes"
-            else -> "Fichier importé dans la piste ${track + 1}"
+        val ratio = engine.importTrack(track, audio.samples, stretchImport)
+        if (ratio == 0f) return@background "Import impossible : la piste ${track + 1} n'est pas vide"
+        // rapport de durée → variation de vitesse, plus parlante pour un musicien
+        val speed = (1f / ratio - 1f) * 100f
+        buildString {
+            append("Fichier importé dans la piste ${track + 1}")
+            if (speed >= 0.5f) append(", accéléré de ${Math.round(speed)} %")
+            if (speed <= -0.5f) append(", ralenti de ${Math.round(-speed)} %")
+            if (audio.truncated) append(", coupé à 2 minutes")
         }
     }
 

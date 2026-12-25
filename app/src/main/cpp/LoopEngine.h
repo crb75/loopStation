@@ -115,11 +115,15 @@ public:
     /** Copie la piste (overdub actif fusionné). Renvoie false si elle est vide ou en cours d'enregistrement. */
     bool snapshot(int i, std::vector<float> &out);
     /**
-     * Place un fichier audio (mono, déjà à la fréquence du moteur) dans une piste vide. Comme pour un
-     * enregistrement, il fixe le tempo s'il est le premier, sinon sa longueur est calée selon `quantize`
-     * (complétée par du silence ou coupée). Renvoie false si la piste n'est pas vide ou faute de mémoire.
+     * Place un fichier audio (mono, déjà à la fréquence du moteur) dans une piste vide.
+     * Premier son du projet, il fixe le tempo. Sinon sa longueur est calée selon `quantize` :
+     * avec `stretch`, il est étiré ou comprimé (sans changer de hauteur) pour durer un nombre entier
+     * de mesures — ou une fraction, 1/2, 1/4, 1/8, s'il est court ; sans `stretch`, il est complété
+     * par du silence ou coupé.
+     * Renvoie le rapport d'étirement appliqué (1 = inchangé), ou 0 si la piste n'est pas vide ou
+     * faute de mémoire.
      */
-    bool importTrack(int i, const float *data, int len);
+    float importTrack(int i, const float *data, int len, bool stretch = false);
     /** Chargement d'une session : loadTrack() pour chaque piste, puis loadCommit(). */
     bool loadTrack(int i, const float *data, int len, int64_t originT, float volume, float pan, bool reverse);
     void loadCommit(int measureLen, int loopLen, float bpm, int beats);
@@ -176,6 +180,7 @@ private:
         Block *a = nullptr;
         Block *b = nullptr;
         int len = 0;
+        bool exact = false;  // Import : longueur déjà calée, à prendre telle quelle
         LoadData *load = nullptr;
     };
     struct Garbage {

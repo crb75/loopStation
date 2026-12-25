@@ -1,5 +1,7 @@
 #include "LoopEngine.h"
 
+#include "TimeStretch.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -368,22 +370,58 @@ bool LoopEngine::loadTrack(int i, const float *data, int len, int64_t originT, f
     return true;
 }
 
-bool LoopEngine::importTrack(int i, const float *data, int len) {
-    if (i < 0 || i >= trackCount_ || len <= 0) return false;
-    std::lock_guard<std::mutex> lock(apiMutex_);
-    if (tracks[i].state.load() != TrackState::Empty) return false;
+float LoopEngine::importTrack(int i, const float *data, int len, bool stretch) {
+    if (i < 0 || i >= trackCount_ || len <= 0) return 0;
+    if (tracks[i].state.load() != TrackState::Empty) return 0;
     len = std::min(len, maxFrames());
-    // marge pour compléter jusqu'à la prochaine mesure ou boucle
-    int64_t margin = std::max(std::max(measureLen(), loopLen.load()), sr_ / 10);
-    Block *b = Block::make((int) std::min<int64_t>(len + margin, maxFrames()));
-    if (!b) return false;
-    std::memcpy(b->data, data, sizeof(float) * len);
+
+    // Longueur cible de l'étirement : le multiple (ou la fraction) de mesure le plus proche en proportion.
+    int64_t target = 0;
+    Quantize q = quantize.load();
+    if (stretch && locked.load() && q != Quantize::Off) {
+        int64_t unit = (q == Quantize::Loop && loopLen.load() > 0) ? loopLen.load() : measureLen();
+        double best = 1e30;
+        auto consider = [&](int64_t cand) {
+            if (cand < sr_ / 10 || cand > maxFrames()) return;
+            double d = std::fabs(std::log((double) cand / len));
+            if (d < best) { best = d; target = cand; }
+        };
+        for (int div = 8; div >= 2; div /= 2) {
+            if (unit % div == 0) consider(unit / div);  // fraction exacte seulement, pour rester en phase
+        }
+        int64_t k = std::max<int64_t>(1, len / unit);
+        consider(k * unit);
+        consider((k + 1) * unit);
+    }
+
+    // Le calcul peut prendre une seconde ou deux : il se fait hors du verrou, pour ne pas bloquer les boutons.
+    Block *b;
+    if (target > 0) {
+        b = Block::make((int) target);
+        if (!b) return 0;
+        if (target == len) {
+            std::memcpy(b->data, data, sizeof(float) * len);
+        } else if (!timeStretch(data, len, b->data, (int) target, sr_)) {
+            Block::free(b);
+            return 0;
+        }
+    } else {
+        // marge pour compléter jusqu'à la prochaine mesure ou boucle
+        int64_t margin = std::max(std::max(measureLen(), loopLen.load()), sr_ / 10);
+        b = Block::make((int) std::min<int64_t>(len + margin, maxFrames()));
+        if (!b) return 0;
+        std::memcpy(b->data, data, sizeof(float) * len);
+    }
+
+    std::lock_guard<std::mutex> lock(apiMutex_);
     Cmd c{};
     c.type = CmdType::Import;
     c.track = i;
     c.a = b;
-    c.len = len;
-    return post(c);
+    c.len = target > 0 ? (int) target : len;
+    c.exact = target > 0;
+    if (!post(c)) return 0;
+    return target > 0 ? (float) target / len : 1.f;
 }
 
 void LoopEngine::loadCommit(int measureLen, int loopLen, float bpmValue, int beatsValue) {
@@ -722,7 +760,7 @@ void LoopEngine::drainCommands() {
                     discard(c.a);
                     break;
                 }
-                int len = (int) decideLength(c.len, c.a->size, false);
+                int len = (c.exact && locked.load()) ? c.len : (int) decideLength(c.len, c.a->size, false);
                 // au-delà du fichier, le tampon est déjà à zéro : le silence complète la mesure
                 fadeEdges(c.a->data, len);
                 tr.buf = c.a;
