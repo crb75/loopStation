@@ -45,7 +45,7 @@ class AudioIo(private val context: Context, private val engine: LoopEngine) {
         var track: AudioTrack? = null
         try {
             val minIn = AudioRecord.getMinBufferSize(sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
-            val minOut = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
+            val minOut = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT)
             if (minIn <= 0 || minOut <= 0) throw IllegalStateException("format audio non pris en charge")
 
             val source = if (Build.VERSION.SDK_INT >= 29) MediaRecorder.AudioSource.VOICE_PERFORMANCE
@@ -67,9 +67,9 @@ class AudioIo(private val context: Context, private val engine: LoopEngine) {
                 )
                 .setAudioFormat(
                     AudioFormat.Builder().setSampleRate(sr).setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build()
                 )
-                .setBufferSizeInBytes(max(minOut, block * 4 * 2))
+                .setBufferSizeInBytes(max(minOut, block * 2 * 4 * 2))
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                 .build()
@@ -78,7 +78,7 @@ class AudioIo(private val context: Context, private val engine: LoopEngine) {
             }
 
             val input = FloatArray(block)
-            val output = FloatArray(block)
+            val output = FloatArray(block * 2) // stéréo entrelacée
             record.startRecording()
             track.play()
             while (!stopRequested) {
@@ -86,7 +86,7 @@ class AudioIo(private val context: Context, private val engine: LoopEngine) {
                 if (r < 0) throw IllegalStateException("lecture micro : erreur $r")
                 if (r == 0) continue
                 engine.process(input, output, r)
-                val w = track.write(output, 0, r, AudioTrack.WRITE_BLOCKING)
+                val w = track.write(output, 0, r * 2, AudioTrack.WRITE_BLOCKING)
                 if (w < 0) throw IllegalStateException("sortie audio : erreur $w")
             }
         } catch (e: Exception) {

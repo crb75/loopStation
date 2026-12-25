@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,6 +77,8 @@ fun Chip(
                     awaitEachGesture {
                         awaitFirstDown().consume()
                         click()
+                        // appui maintenu : action secondaire
+                        if (long != null && withTimeoutOrNull(700) { waitForUpOrCancellation(); true } == null) long?.invoke()
                     }
                 } else {
                     detectTapGestures(onTap = { click() }, onLongPress = { (long ?: click)() })
@@ -149,6 +152,40 @@ fun Fader(value: Float, peak: Float, color: Color, modifier: Modifier = Modifier
             Color(0xFFD7DAE0), Offset((size.width - tw) / 2, ty - th / 2), Size(tw, th), CornerRadius(4.dp.toPx()),
         )
         drawLine(color, Offset((size.width - tw) / 2 + 4.dp.toPx(), ty), Offset((size.width + tw) / 2 - 4.dp.toPx(), ty), 3.dp.toPx())
+    }
+}
+
+/** Réglage de panoramique horizontal (-1 = gauche, 1 = droite), aimanté au centre. */
+@Composable
+fun PanBar(value: Float, modifier: Modifier = Modifier, onChange: (Float) -> Unit) {
+    val change by rememberUpdatedState(onChange)
+    Canvas(
+        modifier.height(26.dp).fillMaxWidth().pointerInput(Unit) {
+            val pad = 8.dp.toPx()
+            fun set(x: Float) {
+                val v = ((x - pad) / (size.width - 2 * pad) * 2f - 1f).coerceIn(-1f, 1f)
+                change(if (kotlin.math.abs(v) < 0.12f) 0f else v)
+            }
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                down.consume()
+                set(down.position.x)
+                drag(down.id) {
+                    set(it.position.x)
+                    it.consume()
+                }
+            }
+        }
+    ) {
+        val pad = 8.dp.toPx()
+        val w = size.width - 2 * pad
+        val cy = size.height / 2
+        val cx = size.width / 2
+        val x = pad + w * (value.coerceIn(-1f, 1f) + 1f) / 2f
+        drawLine(Color.Black, Offset(pad, cy), Offset(pad + w, cy), 6.dp.toPx(), StrokeCap.Round)
+        if (value != 0f) drawLine(Cyan, Offset(cx, cy), Offset(x, cy), 6.dp.toPx(), StrokeCap.Round)
+        drawLine(TextDim, Offset(cx, cy - 7.dp.toPx()), Offset(cx, cy + 7.dp.toPx()), 1.dp.toPx())
+        drawCircle(Color(0xFFD7DAE0), 7.dp.toPx(), Offset(x, cy))
     }
 }
 

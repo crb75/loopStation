@@ -256,6 +256,8 @@ private fun TrackStrip(vm: LoopViewModel, tr: Track, tick: State<Long>, modifier
             engine.toggleReverse(tr.index)
         }
 
+        PanBar(tr.pan) { tr.pan = it }
+
         Fader(tr.volume, tr.peak, disp.color, Modifier.weight(1f).fillMaxWidth()) { tr.volume = it }
 
         LoopButton(disp.color, lit, progress, openRec, 62.dp, onPress = { vm.pressMain(tr.index) }) {
@@ -268,10 +270,13 @@ private fun TrackStrip(vm: LoopViewModel, tr: Track, tick: State<Long>, modifier
                 color = if (lit) Color.Black else disp.color, fontSize = 18.sp, fontWeight = FontWeight.Bold,
             )
         }
-        Chip("■ STOP", false, Modifier.fillMaxWidth(), immediate = true) { engine.pressStop(tr.index) }
-        Chip("VIDER", false, Modifier.fillMaxWidth(), color = Red, enabled = st != TrackState.EMPTY,
-            onLongClick = { engine.clear(tr.index) }) {
-            vm.message = "Maintenir « VIDER » pour effacer la piste ${tr.index + 1}"
+        // appui : stop immédiat ; appui maintenu : vide la piste
+        Chip(
+            "■ STOP", false, Modifier.fillMaxWidth(), color = Red, immediate = true,
+            onLongClick = { if (tr.state != TrackState.EMPTY) engine.clear(tr.index) },
+        ) {
+            if (st == TrackState.STOPPED) vm.message = "Maintenir STOP pour vider la piste ${tr.index + 1}"
+            engine.pressStop(tr.index)
         }
     }
 }

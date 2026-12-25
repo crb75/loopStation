@@ -42,7 +42,7 @@ class Storage(private val context: Context) {
             File(dir, "track$i.f32").writeBytes(bytes.array())
             arr.put(
                 JSONObject().put("len", d.len).put("origin", d.originT)
-                    .put("volume", d.volume.toDouble()).put("reverse", d.reverse)
+                    .put("volume", d.volume.toDouble()).put("reverse", d.reverse).put("pan", d.pan.toDouble())
             )
         }
         val meta = JSONObject()
@@ -73,7 +73,12 @@ class Storage(private val context: Context) {
                 val len = o.getInt("len")
                 val buf = FloatArray(len)
                 ByteBuffer.wrap(f.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(buf, 0, len)
-                data.add(TrackData(buf, len, o.getLong("origin"), o.getDouble("volume").toFloat(), o.getBoolean("reverse")))
+                data.add(
+                    TrackData(
+                        buf, len, o.getLong("origin"), o.getDouble("volume").toFloat(), o.getBoolean("reverse"),
+                        o.optDouble("pan", 0.0).toFloat(),
+                    )
+                )
             }
         } catch (e: Exception) {
             return "Mémoire corrompue"
@@ -86,7 +91,7 @@ class Storage(private val context: Context) {
 
     fun delete(name: String) { File(root, name).deleteRecursively() }
 
-    /** Exporte le mix en WAV 16 bits mono. Renvoie l'emplacement lisible, ou null s'il n'y a rien à exporter. */
+    /** Exporte le mix en WAV 16 bits stéréo. Renvoie l'emplacement lisible, ou null s'il n'y a rien à exporter. */
     fun exportWav(engine: LoopEngine): String? {
         val mix = engine.renderMix() ?: return null
         val name = "loop_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".wav"
@@ -107,12 +112,14 @@ class Storage(private val context: Context) {
         return file.absolutePath
     }
 
+    /** [pcm] : échantillons stéréo entrelacés. */
     private fun writeWav(out: OutputStream, pcm: FloatArray, sr: Int) {
+        val channels = 2
         val dataLen = pcm.size * 2
         val b = ByteBuffer.allocate(44 + dataLen).order(ByteOrder.LITTLE_ENDIAN)
         b.put("RIFF".toByteArray()).putInt(36 + dataLen).put("WAVE".toByteArray())
-        b.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
-            .putInt(sr).putInt(sr * 2).putShort(2).putShort(16)
+        b.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(channels.toShort())
+            .putInt(sr).putInt(sr * channels * 2).putShort((channels * 2).toShort()).putShort(16)
         b.put("data".toByteArray()).putInt(dataLen)
         for (s in pcm) b.putShort((s.coerceIn(-1f, 1f) * 32767).toInt().toShort())
         out.write(b.array())

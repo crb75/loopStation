@@ -12,8 +12,10 @@ class LoopEngineTest {
 
     private class Rig(val e: LoopEngine, val block: Int) {
         val input = FloatArray(block)
-        val output = FloatArray(block)
+        val output = FloatArray(block * 2)
+        /** Canal gauche et canal droit de la sortie. */
         val out = ArrayList<Float>()
+        val outR = ArrayList<Float>()
         /** Avance de [frames] en appelant [gen] pour chaque frame d'entrée (index = instant d'arrivée). */
         fun run(frames: Int, gen: (Long) -> Float = { 0f }) {
             var left = frames
@@ -21,7 +23,7 @@ class LoopEngineTest {
                 val t0 = e.now
                 for (i in 0 until block) input[i] = gen(t0 + i)
                 e.process(input, output, block)
-                for (i in 0 until block) out.add(output[i])
+                for (i in 0 until block) { out.add(output[2 * i]); outR.add(output[2 * i + 1]) }
                 left -= block
             }
         }
@@ -148,6 +150,33 @@ class LoopEngineTest {
         assertEquals(measure, tr.len)
         assertEquals(TrackState.PLAYING, tr.state)
         assertEquals(100f, e.bpm, 0.01f)
+    }
+
+    @Test
+    fun panMovesTrackBetweenChannels() {
+        val e = engine()
+        val r = Rig(e, block)
+        e.pressMain(0); r.run(48000) { 0.25f }; e.pressMain(0); r.run(block)
+        val tr = e.tracks[0]
+        tr.volume = 1f
+        fun settle() { r.run(9600); r.out.clear(); r.outR.clear(); r.run(4800) }
+        // centre : même niveau des deux côtés, gain unitaire
+        settle()
+        assertEquals(0.25f, r.out[2400], 1e-3f)
+        assertEquals(0.25f, r.outR[2400], 1e-3f)
+        tr.pan = -1f
+        settle()
+        assertEquals(0.25f * 1.41421f, r.out[2400], 1e-3f)
+        assertEquals(0f, r.outR[2400], 1e-4f)
+        tr.pan = 1f
+        settle()
+        assertEquals(0f, r.out[2400], 1e-4f)
+        assertEquals(0.25f * 1.41421f, r.outR[2400], 1e-3f)
+        // le mixage hors-ligne est stéréo et suit le panoramique
+        val mix = e.renderMix()!!
+        assertEquals(tr.len * 2, mix.size)
+        assertEquals(0f, mix[2 * 24000], 1e-4f)
+        assertTrue(mix[2 * 24000 + 1] > 0.3f)
     }
 
     @Test

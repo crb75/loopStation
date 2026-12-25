@@ -3,6 +3,7 @@ package com.loopstation.audio
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
@@ -31,13 +32,16 @@ class Track(val index: Int) {
     /** Position du transport correspondant à l'index 0 de la piste. */
     @Volatile var originT = 0L
     @Volatile var volume = 0.8f
+    /** Panoramique : -1 = gauche, 0 = centre, 1 = droite. */
+    @Volatile var pan = 0f
     @Volatile var reverse = false
     @Volatile var peak = 0f
     @Volatile var needsTrim = false
     @Volatile var recTo = Long.MAX_VALUE
 
     // --- thread audio uniquement ---
-    internal var gain = 0f
+    internal var gainL = 0f
+    internal var gainR = 0f
     internal var recActive = false
     internal var recFrom = 0L
     internal var recComp = 0
@@ -49,7 +53,17 @@ class Track(val index: Int) {
     internal var dubComp = 0
 }
 
-class TrackData(val buf: FloatArray, val len: Int, val originT: Long, val volume: Float, val reverse: Boolean)
+class TrackData(
+    val buf: FloatArray, val len: Int, val originT: Long, val volume: Float, val reverse: Boolean, val pan: Float = 0f,
+)
+
+/** Gains gauche / droite à puissance constante, unitaires au centre. */
+fun panGains(pan: Float): Pair<Float, Float> {
+    val a = (pan.coerceIn(-1f, 1f) + 1f) * (PI / 4)
+    return Pair((SQRT2 * cos(a)).toFloat(), (SQRT2 * sin(a)).toFloat())
+}
+
+private const val SQRT2 = 1.4142135623730951
 
 /**
  * Cœur du looper, indépendant d'Android : [process] est appelé par le thread audio,
@@ -59,6 +73,8 @@ class TrackData(val buf: FloatArray, val len: Int, val originT: Long, val volume
  * `buf[(transport - originT) mod len]`, ce qui garde les pistes en phase quelles que soient
  * leurs longueurs. L'entrée est écrite avec un décalage de compensation de latence : ce qui
  * arrive du micro à l'instant t a été joué en entendant la boucle à l'instant t - latence.
+ *
+ * L'entrée est mono ; la sortie est stéréo entrelacée (gauche, droite).
  */
 class LoopEngine(val sampleRate: Int, trackCount: Int = 5) {
 
@@ -95,7 +111,8 @@ class LoopEngine(val sampleRate: Int, trackCount: Int = 5) {
     private var cal: Cal? = null
 
     private val commands = ConcurrentLinkedQueue<Cmd>()
-    private var mix = FloatArray(1024)
+    private var mixL = FloatArray(1024)
+    private var mixR = FloatArray(1024)
     private val rampCoef = (1.0 - exp(-1.0 / (0.004 * sampleRate))).toFloat()
     private val fadeLen = (sampleRate * 0.004).toInt()
 
@@ -203,20 +220,25 @@ class LoopEngine(val sampleRate: Int, trackCount: Int = 5) {
         else {
             val lay = if (tr.layerOn) tr.layer else null
             val out = FloatArray(len) { buf[it] + (if (lay != null && it < lay.size) lay[it] else 0f) }
-            TrackData(out, len, tr.originT, tr.volume, tr.reverse)
+            TrackData(out, len, tr.originT, tr.volume, tr.reverse, tr.pan)
         }
     }
 
-    /** Mixage hors-ligne d'un cycle de la piste la plus longue. */
+    /** Mixage hors-ligne d'un cycle de la piste la plus longue, en stéréo entrelacée. */
     fun renderMix(): FloatArray? {
         val data = snapshotTracks().filterNotNull()
         if (data.isEmpty()) return null
         val total = data.maxOf { it.len }
-        val out = FloatArray(total)
+        val out = FloatArray(total * 2)
         for (d in data) {
+            val (pl, pr) = panGains(d.pan)
+            val gl = d.volume * pl
+            val gr = d.volume * pr
             var idx = Math.floorMod(-d.originT, d.len.toLong()).toInt()
             for (i in 0 until total) {
-                out[i] += d.buf[if (d.reverse) d.len - 1 - idx else idx] * d.volume
+                val s = d.buf[if (d.reverse) d.len - 1 - idx else idx]
+                out[2 * i] += s * gl
+                out[2 * i + 1] += s * gr
                 if (++idx >= d.len) idx = 0
             }
         }
@@ -231,8 +253,12 @@ class LoopEngine(val sampleRate: Int, trackCount: Int = 5) {
 
     // ------------------------------------------------------------------ thread audio
 
+    /** [input] : n frames mono ; [output] : n frames stéréo entrelacées (2n valeurs). */
     fun process(input: FloatArray, output: FloatArray, n: Int) {
-        if (mix.size < n) mix = FloatArray(n)
+        if (mixL.size < n) {
+            mixL = FloatArray(n)
+            mixR = FloatArray(n)
+        }
         drainCommands()
 
         var inPk = 0f
@@ -246,8 +272,10 @@ class LoopEngine(val sampleRate: Int, trackCount: Int = 5) {
             return
         }
 
-        val mix = mix
-        java.util.Arrays.fill(mix, 0, n, 0f)
+        val mixL = mixL
+        val mixR = mixR
+        java.util.Arrays.fill(mixL, 0, n, 0f)
+        java.util.Arrays.fill(mixR, 0, n, 0f)
         val wasRunning = running
         val tau0 = now - tStart
         if (wasRunning) {
@@ -257,16 +285,21 @@ class LoopEngine(val sampleRate: Int, trackCount: Int = 5) {
             for (tr in tracks) tr.peak *= 0.9f
         }
 
-        fx.process(mix, n, if (locked) lockedMeasureLen.toDouble() / beats else 0.0)
+        fx.process(mixL, mixR, n, if (locked) lockedMeasureLen.toDouble() / beats else 0.0)
 
         if (wasRunning) addClick(tau0, n)
-        if (monitor) for (i in 0 until n) mix[i] += input[i]
+        if (monitor) for (i in 0 until n) {
+            mixL[i] += input[i]
+            mixR[i] += input[i]
+        }
 
         var outPk = 0f
         for (i in 0 until n) {
-            val s = softClip(mix[i])
-            output[i] = s
-            outPk = max(outPk, abs(s))
+            val l = softClip(mixL[i])
+            val r = softClip(mixR[i])
+            output[2 * i] = l
+            output[2 * i + 1] = r
+            outPk = max(outPk, max(abs(l), abs(r)))
         }
         outputPeak = max(outPk, outputPeak * 0.9f)
 
@@ -288,29 +321,36 @@ class LoopEngine(val sampleRate: Int, trackCount: Int = 5) {
         val st = tr.state
         val layer = if (tr.layerOn) tr.layer else null
         val rev = tr.reverse
-        val vol = tr.volume
+        // même loi que panGains, sans allocation sur le thread audio
+        val panAngle = (tr.pan.coerceIn(-1f, 1f) + 1f) * (PI / 4)
+        val volL = tr.volume * (SQRT2 * cos(panAngle)).toFloat()
+        val volR = tr.volume * (SQRT2 * sin(panAngle)).toFloat()
         val recTo = tr.recTo
         val playing = st == TrackState.PLAYING || st == TrackState.OVERDUBBING
         val pending = st == TrackState.RECORDING && !tr.stopAfterRec
         var idx = Math.floorMod(tau0 - tr.originT, len.toLong()).toInt()
-        var g = tr.gain
+        val mixL = mixL
+        val mixR = mixR
+        var gl = tr.gainL
+        var gr = tr.gainR
         var pk = 0f
         for (i in 0 until n) {
             val audible = playing || (pending && tau0 + i >= recTo)
-            val target = if (audible) vol else 0f
-            g += (target - g) * rampCoef
-            if (g > 1e-5f) {
+            gl += ((if (audible) volL else 0f) - gl) * rampCoef
+            gr += ((if (audible) volR else 0f) - gr) * rampCoef
+            if (gl > 1e-5f || gr > 1e-5f) {
                 val j = if (rev) len - 1 - idx else idx
                 var s = buf[j]
                 if (layer != null) s += layer[j]
-                s *= g
-                mix[i] += s
-                val a = abs(s)
+                mixL[i] += s * gl
+                mixR[i] += s * gr
+                val a = abs(s) * max(gl, gr)
                 if (a > pk) pk = a
             }
             if (++idx >= len) idx = 0
         }
-        tr.gain = g
+        tr.gainL = gl
+        tr.gainR = gr
         tr.peak = max(pk, tr.peak * 0.9f)
     }
 
@@ -385,7 +425,7 @@ class LoopEngine(val sampleRate: Int, trackCount: Int = 5) {
             }
             val st = tr.state
             if (st == TrackState.RECORDING || st == TrackState.PLAYING || st == TrackState.OVERDUBBING ||
-                tr.recActive || tr.dubActive || tr.gain > 1e-4f
+                tr.recActive || tr.dubActive || tr.gainL > 1e-4f || tr.gainR > 1e-4f
             ) keep = true
         }
         if (!keep) running = false
@@ -407,7 +447,9 @@ class LoopEngine(val sampleRate: Int, trackCount: Int = 5) {
                 val accent = Math.floorMod(b.toLong(), beats.toLong()) == 0L
                 val f = if (accent) 1760.0 else 1175.0
                 val env = exp(-off / (sampleRate * 0.006))
-                mix[i] += (sin(2 * PI * f * off / sampleRate) * env * vol * (if (accent) 1.0 else 0.7)).toFloat()
+                val c = (sin(2 * PI * f * off / sampleRate) * env * vol * (if (accent) 1.0 else 0.7)).toFloat()
+                mixL[i] += c
+                mixR[i] += c
             }
         }
     }
@@ -476,6 +518,7 @@ class LoopEngine(val sampleRate: Int, trackCount: Int = 5) {
                             tr.len = d.len
                             tr.originT = d.originT
                             tr.volume = d.volume
+                            tr.pan = d.pan
                             tr.reverse = d.reverse
                             tr.state = TrackState.STOPPED
                             any = true
@@ -521,7 +564,8 @@ class LoopEngine(val sampleRate: Int, trackCount: Int = 5) {
         tr.layerOn = false
         tr.len = 0
         tr.reverse = false
-        tr.gain = 0f
+        tr.gainL = 0f
+        tr.gainR = 0f
         tr.needsTrim = false
         tr.stopAfterRec = false
         tr.dubActive = false
@@ -619,7 +663,8 @@ class LoopEngine(val sampleRate: Int, trackCount: Int = 5) {
         tr.len = 0
         tr.originT = 0
         tr.reverse = false
-        tr.gain = 0f
+        tr.gainL = 0f
+        tr.gainR = 0f
         tr.recActive = false
         tr.dubActive = false
         tr.stopAfterRec = false
@@ -644,9 +689,11 @@ class LoopEngine(val sampleRate: Int, trackCount: Int = 5) {
             val p = c.pos + i
             if (p < c.buf.size) c.buf[p] = input[i]
             val off = p % calPeriod
-            output[i] = if (p < c.buf.size && off < burst) {
+            val s = if (p < c.buf.size && off < burst) {
                 (sin(2 * PI * 2000.0 * off / sampleRate) * 0.9 * sin(PI * off / burst)).toFloat()
             } else 0f
+            output[2 * i] = s
+            output[2 * i + 1] = s
         }
         c.pos += n
         if (c.pos >= c.buf.size + calPeriod / 2) {
@@ -684,7 +731,7 @@ class LoopEngine(val sampleRate: Int, trackCount: Int = 5) {
     }
 }
 
-/** Effets appliqués au mix des boucles (pas au métronome). */
+/** Effets appliqués au mix stéréo des boucles (pas au métronome). */
 class MasterFx(private val sr: Int) {
     @Volatile var filterOn = false
     @Volatile var filterAmt = 0.4f
@@ -693,63 +740,74 @@ class MasterFx(private val sr: Int) {
     @Volatile var lofiOn = false
     @Volatile var lofiAmt = 0.5f
 
-    private var ic1 = 0f
-    private var ic2 = 0f
-    private val dline = FloatArray(sr * 2)
-    private var dpos = 0
-    private var dtail = 0
-    private var hold = 0f
-    private var holdCount = 0
+    private val left = Chan()
+    private val right = Chan()
 
-    fun process(buf: FloatArray, n: Int, beatLen: Double) {
-        if (lofiOn) {
-            val amt = lofiAmt
-            val step = 1 + (amt * 20).toInt()
-            val levels = Math.pow(2.0, 12.0 - 8.0 * amt).toFloat()
-            for (i in 0 until n) {
-                if (holdCount <= 0) {
-                    hold = (buf[i] * levels).roundToLong() / levels
-                    holdCount = step
+    fun process(l: FloatArray, r: FloatArray, n: Int, beatLen: Double) {
+        left.process(l, n, beatLen)
+        right.process(r, n, beatLen)
+    }
+
+    /** État des effets pour un canal ; les réglages sont communs aux deux. */
+    private inner class Chan {
+        private var ic1 = 0f
+        private var ic2 = 0f
+        private val dline = FloatArray(sr * 2)
+        private var dpos = 0
+        private var dtail = 0
+        private var hold = 0f
+        private var holdCount = 0
+
+        fun process(buf: FloatArray, n: Int, beatLen: Double) {
+            if (lofiOn) {
+                val amt = lofiAmt
+                val step = 1 + (amt * 20).toInt()
+                val levels = Math.pow(2.0, 12.0 - 8.0 * amt).toFloat()
+                for (i in 0 until n) {
+                    if (holdCount <= 0) {
+                        hold = (buf[i] * levels).roundToLong() / levels
+                        holdCount = step
+                    }
+                    holdCount--
+                    buf[i] = hold
                 }
-                holdCount--
-                buf[i] = hold
             }
-        }
-        if (filterOn) {
-            val fc = min(150.0 * Math.pow(100.0, filterAmt.toDouble()), sr * 0.45)
-            val g = Math.tan(PI * fc / sr).toFloat()
-            val k = 0.6f
-            val a1 = 1f / (1f + g * (g + k))
-            val a2 = g * a1
-            val a3 = g * a2
-            for (i in 0 until n) {
-                val v3 = buf[i] - ic2
-                val v1 = a1 * ic1 + a2 * v3
-                val v2 = ic2 + a2 * ic1 + a3 * v3
-                ic1 = 2 * v1 - ic1
-                ic2 = 2 * v2 - ic2
-                buf[i] = v2
+            if (filterOn) {
+                val fc = min(150.0 * Math.pow(100.0, filterAmt.toDouble()), sr * 0.45)
+                val g = Math.tan(PI * fc / sr).toFloat()
+                val k = 0.6f
+                val a1 = 1f / (1f + g * (g + k))
+                val a2 = g * a1
+                val a3 = g * a2
+                for (i in 0 until n) {
+                    val v3 = buf[i] - ic2
+                    val v1 = a1 * ic1 + a2 * v3
+                    val v2 = ic2 + a2 * ic1 + a3 * v3
+                    ic1 = 2 * v1 - ic1
+                    ic2 = 2 * v2 - ic2
+                    buf[i] = v2
+                }
+            } else {
+                ic1 = 0f; ic2 = 0f
             }
-        } else {
-            ic1 = 0f; ic2 = 0f
-        }
-        val on = delayOn
-        if (on) dtail = dline.size * 4
-        if (on || dtail > 0) {
-            val amt = delayAmt
-            val time = (if (beatLen > 0) 0.75 * beatLen else 0.375 * sr).toInt().coerceIn(sr / 50, dline.size - 1)
-            val fb = 0.25f + 0.55f * amt
-            val wet = 0.25f + 0.5f * amt
-            val size = dline.size
-            for (i in 0 until n) {
-                var r = dpos - time
-                if (r < 0) r += size
-                val d = dline[r]
-                dline[dpos] = (if (on) buf[i] else 0f) + d * fb
-                buf[i] += d * wet
-                if (++dpos >= size) dpos = 0
+            val on = delayOn
+            if (on) dtail = dline.size * 4
+            if (on || dtail > 0) {
+                val amt = delayAmt
+                val time = (if (beatLen > 0) 0.75 * beatLen else 0.375 * sr).toInt().coerceIn(sr / 50, dline.size - 1)
+                val fb = 0.25f + 0.55f * amt
+                val wet = 0.25f + 0.5f * amt
+                val size = dline.size
+                for (i in 0 until n) {
+                    var r = dpos - time
+                    if (r < 0) r += size
+                    val d = dline[r]
+                    dline[dpos] = (if (on) buf[i] else 0f) + d * fb
+                    buf[i] += d * wet
+                    if (++dpos >= size) dpos = 0
+                }
+                if (!on) dtail -= n
             }
-            if (!on) dtail -= n
         }
     }
 }

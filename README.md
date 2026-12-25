@@ -6,14 +6,14 @@ Application native en Kotlin et Jetpack Compose, sans dépendance audio externe.
 
 ## Fonctionnalités
 
-- **5 pistes synchronisées**, chacune avec son bouton REC → PLAY → OVERDUB, son fader de volume et son vumètre.
-- **Par piste** : STOP, UNDO / REDO du dernier overdub, lecture inversée (REV), effacement (appui long sur VIDER).
+- **5 pistes synchronisées**, chacune avec son bouton REC → PLAY → OVERDUB, son fader de volume, son panoramique et son vumètre.
+- **Par piste** : STOP, UNDO / REDO du dernier overdub, lecture inversée (REV), effacement (appui long sur STOP).
 - **Tempo** : BPM réglable, tap tempo, signature de 2/4 à 7/4, métronome (CLIC) et décompte d'une mesure.
 - **Synchronisation** des pistes suivantes sur la mesure, sur la longueur de la première boucle, ou libre.
 - **Effets sur le mix** : filtre passe-bas, delay calé sur le tempo, lo-fi.
 - **ALL START / STOP**, écoute du micro (MONITOR).
 - **Mémoires** : sauvegarde et rechargement de sessions complètes.
-- **Export WAV** du mix dans `Music/LoopStation`.
+- **Sortie stéréo** ; **export WAV** stéréo du mix dans `Music/LoopStation`.
 - **Compensation de latence**, réglable à la main ou mesurée automatiquement.
 
 ## Prise en main
@@ -72,11 +72,11 @@ Android 8.0 (API 26) minimum.
 
 Les chemins sont relatifs à `app/src/main/kotlin/com/loopstation/`.
 
-Toutes les pistes partagent un même transport (compteur de frames) : une piste lit `tampon[(transport − origine) mod longueur]`, ce qui les garde en phase quelles que soient leurs longueurs. L'entrée du micro est écrite avec un décalage égal à la latence aller-retour, pour que ce qui a été joué sur un temps retombe sur ce temps.
+Toutes les pistes partagent un même transport (compteur de frames) : une piste lit `tampon[(transport − origine) mod longueur]`, ce qui les garde en phase quelles que soient leurs longueurs. Chaque piste est mono et placée dans le champ stéréo par son panoramique (loi à puissance constante). L'entrée du micro est écrite avec un décalage égal à la latence aller-retour, pour que ce qui a été joué sur un temps retombe sur ce temps.
 
 ## Limites connues
 
-- Entrée et sortie **mono**.
+- Entrée **mono** (micro) ; la stéréo vient du panoramique de chaque piste.
 - **2 minutes** maximum par boucle.
 - Le tempo ne peut plus être modifié une fois la première boucle enregistrée (pas d'étirement temporel).
 - Le moteur audio est en Kotlin (`AudioRecord` / `AudioTrack`) : la latence est plus élevée qu'avec un moteur natif.
