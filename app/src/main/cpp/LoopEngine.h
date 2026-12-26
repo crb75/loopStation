@@ -17,6 +17,7 @@
 
 #include "Compressor.h"
 #include "Eq.h"
+#include "Limiter.h"
 #include "Reverb.h"
 
 namespace loop {
@@ -193,6 +194,10 @@ public:
     // Réverbération commune : taille de la salle (0 à 1) et durée de la queue (secondes)
     std::atomic<float> reverbSize{Reverb::kDefaultSize};
     std::atomic<float> reverbSeconds{Reverb::kDefaultSeconds};
+    // Limiteur de sortie : quand il est actif, il remplace l'écrêtage doux de la sortie
+    std::atomic<bool> limiterOn{false};
+    std::atomic<float> limiterCeiling{Limiter::kDefaultCeilingDb};  // dB
+    std::atomic<float> limiterGain{1.f};  // plus petit gain appliqué récemment (1 = rien de retiré)
 
     /** Chargement d'une session : loadTrack() pour chaque piste, puis loadCommit(). */
     bool loadTrack(int i, const float *data, int len, int64_t originT, float volume, float pan, bool reverse,
@@ -320,6 +325,7 @@ private:
     float mixR_[kChunk];
     // Réverbération partagée : chaque piste y envoie une part de son signal.
     Reverb reverb_;
+    Limiter limiter_;
     float sendL_[kChunk];
     float sendR_[kChunk];
     bool sendUsed_ = false;  // une piste a alimenté la réverbération dans ce bloc

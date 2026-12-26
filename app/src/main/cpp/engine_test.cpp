@@ -1022,6 +1022,69 @@ static void compressorAttackAndReleaseAreAdjustable() {
     for (float v : live.outL) CHECK(std::isfinite(v) && std::fabs(v) <= 1.f);
 }
 
+static void limiterHoldsOutputUnderCeiling() {
+    const int len = kSr * 2;
+    auto tone = [&](float amp) {
+        std::vector<float> clip(len);
+        for (int i = 0; i < len; i++) clip[i] = amp * (float) std::sin(2 * M_PI * 440.0 * i / kSr);
+        return clip;
+    };
+    struct Out { std::vector<float> l; float gain; };
+    auto play = [&](float amp, bool on, float ceilingDb) {
+        Rig r;
+        std::vector<float> clip = tone(amp);
+        r.e.importTrack(0, clip.data(), len);
+        r.run(kBlock);
+        r.e.tracks[0].volume = 1;
+        r.e.limiterOn = on;
+        r.e.limiterCeiling = ceilingDb;
+        r.e.allStartStop();
+        r.run(len);
+        r.clearOut();
+        r.run(len);
+        return Out{r.outL, r.e.limiterGain.load()};
+    };
+    auto peakOf = [](const std::vector<float> &x) {
+        float pk = 0;
+        for (float v : x) pk = std::max(pk, std::fabs(v));
+        return pk;
+    };
+    float ceiling = std::pow(10.f, -6 / 20.f);  // -6 dB
+    // un son fort est ramené au plafond, jamais au-dessus, et reste proche de lui
+    Out loud = play(0.95f, true, -6);
+    CHECK(peakOf(loud.l) <= ceiling * 1.0001f);
+    CHECK_NEAR(rmsOf(loud.l, 0, len), ceiling / std::sqrt(2.0), 0.03 * ceiling);
+    CHECK_NEAR(20 * std::log10(loud.gain), 20 * std::log10(ceiling / 0.95), 0.5);
+    // un son sous le plafond passe strictement intact, et rien n'est signalé
+    Out quiet = play(0.3f, true, -6);
+    CHECK(quiet.l == play(0.3f, false, -6).l);
+    CHECK(quiet.gain == 1.f);
+    // entre l'ancien seuil d'écrêtage doux et le plafond, le limiteur ne déforme plus le son
+    Out mid = play(0.85f, true, -1);
+    CHECK_NEAR(peakOf(mid.l), 0.85, 0.005);
+    CHECK(peakOf(play(0.85f, false, -1).l) < 0.84f);
+    // le rendu d'export donne le même niveau qu'à l'écoute
+    std::vector<float> mono = tone(0.95f), file(2 * len);
+    for (int i = 0; i < len; i++) file[2 * i] = file[2 * i + 1] = mono[i];
+    loop::renderLimiterLoop(file.data(), len, kSr, -6);
+    std::vector<float> fileL(len);
+    for (int i = 0; i < len; i++) fileL[i] = file[2 * i];
+    CHECK(peakOf(fileL) <= ceiling * 1.0001f);
+    CHECK_NEAR(rmsOf(fileL, 0, len) / rmsOf(loud.l, 0, len), 1.0, 0.02);
+    // stéréo liée : un canal fort fait baisser l'autre du même gain
+    float l = 1.f, r = 0.25f;
+    loop::Limiter lim;
+    lim.setCeiling(-6, kSr);
+    lim.process(l, r);
+    CHECK_NEAR(l, ceiling, 1e-5);
+    CHECK_NEAR(r / l, 0.25, 1e-5);
+    // plafond hors bornes et silence : sortie finie
+    Out odd = play(0.95f, true, 50);
+    CHECK(peakOf(odd.l) <= 1.0001f);
+    Out silent = play(0.f, true, -200);
+    CHECK(peakOf(silent.l) == 0.f);
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -1066,6 +1129,7 @@ int main() {
         {"eqFrequenciesAreAdjustable", eqFrequenciesAreAdjustable},
         {"compressorIsPerTrackAndMatchesExport", compressorIsPerTrackAndMatchesExport},
         {"compressorAttackAndReleaseAreAdjustable", compressorAttackAndReleaseAreAdjustable},
+        {"limiterHoldsOutputUnderCeiling", limiterHoldsOutputUnderCeiling},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {

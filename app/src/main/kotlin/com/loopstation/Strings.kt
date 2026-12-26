@@ -70,6 +70,10 @@ interface Strings {
     val stretchHelp: String
     val tip: String
     val clearAll: String
+    val limiterTitle: String
+    val limiterHelp: String
+    fun limiterCeilingLabel(db: Float): String
+    fun limiterReduction(db: Float): String
     val multiTrackTitle: String
     val multiTrackHelp: String
     val clearUpperTracksFirst: String
@@ -216,6 +220,11 @@ private object Fr : Strings {
     override val tip = "Conseil : jouez au casque. Sur haut-parleur, le micro réenregistre les boucles et le clic " +
         "à chaque overdub. MONITOR renvoie le micro dans le casque (à éviter sur haut-parleur : larsen)."
     override val clearAll = "Effacer toutes les pistes"
+    override val limiterTitle = "Limiteur de sortie"
+    override val limiterHelp = "Empêche le mix de dépasser le plafond, sans saturation. S'applique aussi à l'export du mix."
+    override fun limiterCeilingLabel(db: Float) = "Plafond : ${I18n.fmt("%.1f", db)} dB"
+    override fun limiterReduction(db: Float) =
+        if (db > -0.05f) "Réduction en cours : aucune" else "Réduction en cours : ${I18n.fmt("%.1f", db)} dB"
     override val multiTrackTitle = "Mode multi-pistes (10 pistes)"
     override val multiTrackHelp = "Ajoute les pistes 6 à 10. Les boutons 1–5 et 6–10, en bas de l'écran, " +
         "changent les pistes affichées ; toutes continuent de jouer."
@@ -237,8 +246,8 @@ private object Fr : Strings {
     override val exportTitle = "Exporter en WAV"
     override val exportMix = "Le mix"
     override val exportMixHelp =
-        "Un fichier stéréo, avec les volumes, les panoramiques, la réverbération et les effets actifs " +
-            "(FILTRE, DELAY, LO-FI), sur la durée de la piste la plus longue."
+        "Un fichier stéréo, avec les volumes, les panoramiques, la réverbération, les effets actifs " +
+            "(FILTRE, DELAY, LO-FI) et le limiteur, sur la durée de la piste la plus longue."
     override val exportStems = "Chaque piste séparément"
     override val exportStemsHelp = "Un fichier mono par piste, sur un cycle de la piste, sans volume, panoramique ni effets du mix, " +
         "pour les remixer ailleurs ; son égaliseur, son compresseur et sa réverbération sont conservés. Les fichiers démarrent tous au même instant."
@@ -356,6 +365,11 @@ private object En : Strings {
     override val tip = "Tip: play with headphones. Through the speaker, the microphone re-records the loops and the " +
         "click on every overdub. MONITOR sends the microphone to the headphones (avoid on speaker: feedback)."
     override val clearAll = "Clear all tracks"
+    override val limiterTitle = "Output limiter"
+    override val limiterHelp = "Keeps the mix under the ceiling, without distortion. Also applies to the mix export."
+    override fun limiterCeilingLabel(db: Float) = "Ceiling: ${I18n.fmt("%.1f", db)} dB"
+    override fun limiterReduction(db: Float) =
+        if (db > -0.05f) "Current reduction: none" else "Current reduction: ${I18n.fmt("%.1f", db)} dB"
     override val multiTrackTitle = "Multitrack mode (10 tracks)"
     override val multiTrackHelp = "Adds tracks 6 to 10. The 1–5 and 6–10 buttons at the bottom of the screen " +
         "switch the tracks shown; all of them keep playing."
@@ -376,8 +390,8 @@ private object En : Strings {
 
     override val exportTitle = "Export to WAV"
     override val exportMix = "The mix"
-    override val exportMixHelp = "One stereo file, with volumes, panning, reverb and the active effects " +
-        "(FILTER, DELAY, LO-FI), as long as the longest track."
+    override val exportMixHelp = "One stereo file, with volumes, panning, reverb, the active effects " +
+        "(FILTER, DELAY, LO-FI) and the limiter, as long as the longest track."
     override val exportStems = "Each track separately"
     override val exportStemsHelp = "One mono file per track, one cycle of the track, without volume, panning or mix effects, " +
         "to remix elsewhere; its equalizer, compressor and reverb are kept. All files start at the same instant."

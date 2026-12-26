@@ -667,14 +667,26 @@ void LoopEngine::processChunk(const float *in, float *out, int n) {
     }
 
     float outPk = 0;
+    bool limit = limiterOn.load(std::memory_order_relaxed);
+    float minGain = 1;
+    if (limit) limiter_.setCeiling(limiterCeiling.load(std::memory_order_relaxed), sr_);
+    else limiter_.reset();
     for (int i = 0; i < n; i++) {
-        float l = softClip(mixL_[i]);
-        float r = softClip(mixR_[i]);
+        float l = mixL_[i], r = mixR_[i];
+        if (limit) {
+            minGain = std::min(minGain, limiter_.process(l, r));
+        } else {
+            l = softClip(l);
+            r = softClip(r);
+        }
         out[2 * i] = l;
         out[2 * i + 1] = r;
         outPk = std::max(outPk, std::max(std::fabs(l), std::fabs(r)));
     }
     outputPeak = std::max(outPk, outputPeak.load(std::memory_order_relaxed) * 0.9f);
+    // pour l'affichage : la plus forte réduction récente, qui s'efface peu à peu
+    float shown = limiterGain.load(std::memory_order_relaxed);
+    limiterGain = std::min(minGain, shown + (1.f - shown) * 0.1f);
 
     if (wasRunning) updateStates(tau0 + n);
     now.store(nowV + n);

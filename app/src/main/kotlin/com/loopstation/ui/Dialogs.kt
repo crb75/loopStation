@@ -42,6 +42,7 @@ import com.loopstation.audio.COMP_MAX_RATIO
 import com.loopstation.audio.COMP_MIN_THRESHOLD_DB
 import com.loopstation.audio.CompTime
 import com.loopstation.audio.EQ_MAX_DB
+import com.loopstation.audio.LoopEngine
 import com.loopstation.audio.EqBand
 
 @Composable
@@ -94,6 +95,23 @@ fun SettingsDialog(vm: LoopViewModel, tick: State<Long>, onClose: () -> Unit) {
 
                 Text(S.clickVolume, fontWeight = FontWeight.SemiBold, color = TextHi)
                 Slider(value = engine.clickVolume, onValueChange = { engine.clickVolume = it })
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(S.limiterTitle, fontWeight = FontWeight.SemiBold, color = TextHi)
+                        Text(S.limiterHelp, fontSize = 12.sp)
+                    }
+                    Switch(checked = engine.limiterOn, onCheckedChange = { engine.limiterOn = it })
+                }
+                if (engine.limiterOn) {
+                    val ceiling = engine.limiterCeiling
+                    Text(S.limiterCeilingLabel(ceiling), color = TextHi)
+                    Slider(
+                        value = ceiling, valueRange = LoopEngine.LIMITER_MIN_CEILING_DB..0f, steps = 23,
+                        onValueChange = { engine.limiterCeiling = (it * 2).roundToInt() / 2f },
+                    )
+                    Text(S.limiterReduction(engine.limiterReductionDb), fontSize = 12.sp, color = TextDim)
+                }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -218,7 +236,7 @@ fun TrackEditDialog(vm: LoopViewModel, track: Track, tick: State<Long>, onClose:
                 val seconds = engine.reverbSeconds
                 Text(S.reverbTimeLabel(seconds), color = TextHi)
                 Slider(
-                    value = seconds, valueRange = com.loopstation.audio.LoopEngine.REVERB_MIN_SECONDS..com.loopstation.audio.LoopEngine.REVERB_MAX_SECONDS,
+                    value = seconds, valueRange = LoopEngine.REVERB_MIN_SECONDS..LoopEngine.REVERB_MAX_SECONDS,
                     onValueChange = { engine.reverbSeconds = (it * 10).roundToInt() / 10f },
                     onValueChangeFinished = { vm.savePrefs() },
                 )
