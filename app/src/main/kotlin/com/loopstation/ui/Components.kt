@@ -175,10 +175,18 @@ fun ReductionBar(reductionDb: Float, modifier: Modifier = Modifier, fullDb: Floa
     }
 }
 
-/** Fader vertical avec vumètre intégré. */
+/**
+ * Fader vertical avec vumètre intégré. Avec [nowNanos] (l'heure de l'image en cours), un repère
+ * de crête reste un instant au niveau le plus haut atteint.
+ */
 @Composable
-fun Fader(value: Float, peak: Float, color: Color, modifier: Modifier = Modifier, onChange: (Float) -> Unit) {
+fun Fader(
+    value: Float, peak: Float, color: Color, modifier: Modifier = Modifier, nowNanos: Long? = null,
+    onChange: (Float) -> Unit,
+) {
     val change by rememberUpdatedState(onChange)
+    val hold = remember { PeakHold() }
+    val held = if (nowNanos != null) hold.update(peak, nowNanos) else 0f
     Canvas(
         modifier.pointerInput(Unit) {
             val pad = 12.dp.toPx()
@@ -204,6 +212,13 @@ fun Fader(value: Float, peak: Float, color: Color, modifier: Modifier = Modifier
             drawRoundRect(
                 if (p > 0.9f) Red else Green,
                 Offset(x, pad + h * (1 - p)), Size(slotW, h * p), CornerRadius(slotW / 2),
+            )
+        }
+        if (held > 0.02f) {
+            val mh = 2.dp.toPx()
+            drawRect(
+                if (held > 0.9f) Red else Green,
+                Offset(x, (pad + h * (1 - held)).coerceIn(pad, pad + h - mh)), Size(slotW, mh),
             )
         }
         val ty = pad + h * (1 - value.coerceIn(0f, 1f))

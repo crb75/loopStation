@@ -329,6 +329,7 @@ private:
     // Réverbération partagée : chaque piste y envoie une part de son signal.
     Reverb reverb_;
     Limiter limiter_;
+    float meterDecay_ = 0.9f;  // retombée des vumètres sur un bloc
     float sendL_[kChunk];
     float sendR_[kChunk];
     bool sendUsed_ = false;  // une piste a alimenté la réverbération dans ce bloc

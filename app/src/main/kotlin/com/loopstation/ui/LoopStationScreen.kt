@@ -299,7 +299,7 @@ private fun TrackStrip(
     vm: LoopViewModel, tr: Track, tick: State<Long>, modifier: Modifier, onEdit: () -> Unit, onImport: () -> Unit,
 ) {
     val engine = vm.engine
-    tick.value
+    val now = tick.value
     val st = tr.state
     val len = tr.len
     val tau = engine.transport
@@ -380,7 +380,7 @@ private fun TrackStrip(
 
         PanBar(tr.pan) { tr.pan = it }
 
-        Fader(tr.volume, tr.peak, disp.color, Modifier.weight(1f).fillMaxWidth()) { tr.volume = it }
+        Fader(tr.volume, tr.peak, disp.color, Modifier.weight(1f).fillMaxWidth(), nowNanos = now) { tr.volume = it }
 
         LoopButton(disp.color, lit, progress, openRec, 62.dp, onPress = { vm.pressMain(tr.index) }) {
             Text(

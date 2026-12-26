@@ -610,7 +610,7 @@ void LoopEngine::processChunk(const float *in, float *out, int n) {
     float inPk = 0;
     for (int i = 0; i < n; i++) inPk = std::max(inPk, std::fabs(in[i]));
     // les vumètres retombent en 150 ms environ, quelle que soit la taille des blocs audio
-    float meterDecay = std::exp(-n / (0.15f * sr_));
+    float meterDecay = meterDecay_ = std::exp(-n / (0.15f * sr_));
     inputPeak = std::max(inPk, inputPeak.load(std::memory_order_relaxed) * meterDecay);
 
     int64_t nowV = now.load(std::memory_order_relaxed);
@@ -633,7 +633,7 @@ void LoopEngine::processChunk(const float *in, float *out, int n) {
         for (int i = 0; i < trackCount_; i++) capture(tracks[i], in, tau0, n);
     } else {
         for (int i = 0; i < trackCount_; i++) {
-            tracks[i].peak = tracks[i].peak.load(std::memory_order_relaxed) * 0.9f;
+            tracks[i].peak = tracks[i].peak.load(std::memory_order_relaxed) * meterDecay_;
         }
     }
 
@@ -706,7 +706,7 @@ void LoopEngine::mixTrack(Track &tr, int64_t tau0, int n) {
     Block *base = tr.buf.load(std::memory_order_relaxed);
     int len = tr.len.load(std::memory_order_relaxed);
     if (!base || len <= 0 || base->size < len) {
-        tr.peak = tr.peak.load(std::memory_order_relaxed) * 0.9f;
+        tr.peak = tr.peak.load(std::memory_order_relaxed) * meterDecay_;
         return;
     }
     TrackState st = tr.state.load(std::memory_order_relaxed);
@@ -764,7 +764,7 @@ void LoopEngine::mixTrack(Track &tr, int64_t tau0, int n) {
     tr.gainL = gl;
     tr.gainR = gr;
     if (playing && gl >= 0.98f * volL && gr >= 0.98f * volR) tr.fastStart = false;  // ensuite, lissage normal
-    tr.peak = std::max(pk, tr.peak.load(std::memory_order_relaxed) * 0.9f);
+    tr.peak = std::max(pk, tr.peak.load(std::memory_order_relaxed) * meterDecay_);
 }
 
 void LoopEngine::capture(Track &tr, const float *in, int64_t tau0, int n) {
