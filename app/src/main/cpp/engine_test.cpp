@@ -1130,6 +1130,41 @@ static void limiterReleaseIsAdjustable() {
     for (float v : odd) CHECK(std::isfinite(v) && std::fabs(v) <= ceiling * 1.0001f);
 }
 
+static void outputMetersFollowEachChannel() {
+    const int len = kSr;
+    std::vector<float> clip(len);
+    for (int i = 0; i < len; i++) clip[i] = 0.4f * (float) std::sin(2 * M_PI * 440.0 * i / kSr);
+    auto meters = [&](float pan, float &l, float &r, float &both) {
+        Rig rig;
+        rig.e.importTrack(0, clip.data(), len);
+        rig.run(kBlock);
+        rig.e.tracks[0].volume = 1;
+        rig.e.tracks[0].pan = pan;
+        rig.e.allStartStop();
+        rig.run(len);
+        l = rig.e.outputPeakL.load();
+        r = rig.e.outputPeakR.load();
+        both = rig.e.outputPeak.load();
+        // après l'arrêt, les vumètres retombent
+        rig.e.allStartStop();
+        rig.run(kSr);
+        CHECK(rig.e.outputPeakL.load() < 0.01f && rig.e.outputPeakR.load() < 0.01f);
+    };
+    float l, r, both;
+    meters(0, l, r, both);  // au centre : les deux canaux au même niveau
+    CHECK_NEAR(l, 0.4, 0.02);
+    CHECK_NEAR(r, l, 1e-4);
+    CHECK_NEAR(both, l, 1e-6);
+    meters(-1, l, r, both);  // à gauche toute : rien à droite
+    CHECK(l > 0.4f);
+    CHECK(r < 0.005f);
+    CHECK_NEAR(both, l, 1e-6);
+    meters(1, l, r, both);  // à droite toute
+    CHECK(r > 0.4f);
+    CHECK(l < 0.005f);
+    CHECK_NEAR(both, r, 1e-6);
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -1176,6 +1211,7 @@ int main() {
         {"compressorAttackAndReleaseAreAdjustable", compressorAttackAndReleaseAreAdjustable},
         {"limiterHoldsOutputUnderCeiling", limiterHoldsOutputUnderCeiling},
         {"limiterReleaseIsAdjustable", limiterReleaseIsAdjustable},
+        {"outputMetersFollowEachChannel", outputMetersFollowEachChannel},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {

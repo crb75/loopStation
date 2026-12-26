@@ -232,7 +232,9 @@ public:
     std::atomic<int> latencyFrames{0};
 
     std::atomic<float> inputPeak{0.f};
-    std::atomic<float> outputPeak{0.f};
+    std::atomic<float> outputPeak{0.f};   // le plus fort des deux canaux
+    std::atomic<float> outputPeakL{0.f};
+    std::atomic<float> outputPeakR{0.f};
     std::atomic<CalState> calState{CalState::Idle};
 
 private:

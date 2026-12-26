@@ -99,8 +99,8 @@ fun Chip(
 }
 
 @Composable
-fun LevelBar(level: Float, modifier: Modifier = Modifier) {
-    Canvas(modifier.height(6.dp).fillMaxWidth()) {
+fun LevelBar(level: Float, modifier: Modifier = Modifier, height: Dp = 6.dp) {
+    Canvas(modifier.height(height).fillMaxWidth()) {
         val r = CornerRadius(size.height / 2)
         drawRoundRect(PanelHi, cornerRadius = r)
         val l = level.coerceIn(0f, 1f)

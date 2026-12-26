@@ -668,7 +668,7 @@ void LoopEngine::processChunk(const float *in, float *out, int n) {
         }
     }
 
-    float outPk = 0;
+    float outPkL = 0, outPkR = 0;
     bool limit = limiterOn.load(std::memory_order_relaxed);
     float minGain = 1;
     if (limit) {
@@ -685,9 +685,14 @@ void LoopEngine::processChunk(const float *in, float *out, int n) {
         }
         out[2 * i] = l;
         out[2 * i + 1] = r;
-        outPk = std::max(outPk, std::max(std::fabs(l), std::fabs(r)));
+        outPkL = std::max(outPkL, std::fabs(l));
+        outPkR = std::max(outPkR, std::fabs(r));
     }
-    outputPeak = std::max(outPk, outputPeak.load(std::memory_order_relaxed) * meterDecay);
+    float pkL = std::max(outPkL, outputPeakL.load(std::memory_order_relaxed) * meterDecay);
+    float pkR = std::max(outPkR, outputPeakR.load(std::memory_order_relaxed) * meterDecay);
+    outputPeakL = pkL;
+    outputPeakR = pkR;
+    outputPeak = std::max(pkL, pkR);
     // pour l'affichage : la plus forte réduction récente, qui s'efface peu à peu
     float shown = limiterGain.load(std::memory_order_relaxed);
     // (en un tiers de seconde environ, quelle que soit la taille des blocs, pour rester lisible à l'écran)

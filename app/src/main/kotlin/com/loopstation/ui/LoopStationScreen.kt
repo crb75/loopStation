@@ -182,7 +182,13 @@ private fun TopBar(
                 // Trois lignes serrées, pour ne pas prendre de hauteur aux faders : entrée, sortie (après
                 // limiteur) et réduction du limiteur, dont la barre et la valeur n'apparaissent que lorsqu'il agit.
                 MeterRow("IN", TextDim) { LevelBar(vm.engine.inputPeak, Modifier.width(58.dp)) }
-                MeterRow("OUT", TextDim) { LevelBar(vm.engine.outputPeak, Modifier.width(58.dp)) }
+                MeterRow("OUT", TextDim) {
+                    // stéréo : gauche au-dessus, droite en dessous
+                    Column(Modifier.width(58.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        LevelBar(vm.engine.outputPeakL, height = 4.dp)
+                        LevelBar(vm.engine.outputPeakR, height = 4.dp)
+                    }
+                }
                 if (vm.engine.limiterOn) {
                     val reduction = vm.engine.limiterReductionDb
                     val acting = reduction <= -0.1f

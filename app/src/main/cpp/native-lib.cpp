@@ -150,7 +150,7 @@ enum Param {
     RUNNING = 1, TRANSPORT, BPM, BEATS, LOCKED, MEASURE_LEN, LOOP_LEN, CLICK_ON, CLICK_VOLUME, COUNT_IN,
     QUANTIZE, MONITOR, LATENCY, INPUT_PEAK, OUTPUT_PEAK, CAL_STATE, ANY_ACTIVE,
     FILTER_ON, FILTER_AMT, DELAY_ON, DELAY_AMT, LOFI_ON, LOFI_AMT, NEEDS_RESTART, PREVIEW_POS,
-    REVERB_SIZE, REVERB_SECONDS, LIMITER_ON, LIMITER_CEILING, LIMITER_GAIN, LIMITER_RELEASE,
+    REVERB_SIZE, REVERB_SECONDS, LIMITER_ON, LIMITER_CEILING, LIMITER_GAIN, LIMITER_RELEASE, OUTPUT_PEAK_L, OUTPUT_PEAK_R,
     T_STATE = 100, T_LEN, T_ORIGIN, T_VOLUME, T_PAN, T_REVERSE, T_PEAK, T_HAS_LAYER, T_LAYER_ON, T_PITCH, T_TEMPO, T_REVERB,
     T_EQ_LOW, T_EQ_MID, T_EQ_HIGH, T_EQ_LOW_HZ, T_EQ_MID_HZ, T_EQ_HIGH_HZ,
     T_COMP_THRESHOLD, T_COMP_RATIO, T_COMP_ATTACK, T_COMP_RELEASE,
@@ -216,6 +216,8 @@ Java_com_loopstation_audio_NativeBridge_get(JNIEnv *, jobject, jlong h, jint id,
         case LATENCY: return e.latencyFrames.load();
         case INPUT_PEAK: return e.inputPeak.load();
         case OUTPUT_PEAK: return e.outputPeak.load();
+        case OUTPUT_PEAK_L: return e.outputPeakL.load();
+        case OUTPUT_PEAK_R: return e.outputPeakR.load();
         case CAL_STATE: return (int) e.calState.load();
         case ANY_ACTIVE: return e.anyActive();
         case FILTER_ON: return e.fx.filterOn.load();

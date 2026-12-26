@@ -76,6 +76,8 @@ internal object NativeBridge {
     const val LIMITER_CEILING = 29
     const val LIMITER_GAIN = 30
     const val LIMITER_RELEASE = 31
+    const val OUTPUT_PEAK_L = 32
+    const val OUTPUT_PEAK_R = 33
 
     const val T_STATE = 100
     const val T_LEN = 101
@@ -282,6 +284,8 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
 
     val inputPeak: Float get() = g(NativeBridge.INPUT_PEAK).toFloat()
     val outputPeak: Float get() = g(NativeBridge.OUTPUT_PEAK).toFloat()
+    val outputPeakL: Float get() = g(NativeBridge.OUTPUT_PEAK_L).toFloat()
+    val outputPeakR: Float get() = g(NativeBridge.OUTPUT_PEAK_R).toFloat()
     val calState: CalState get() = CalState.entries[g(NativeBridge.CAL_STATE).toInt().coerceIn(0, 3)]
     val anyActive: Boolean get() = flag(NativeBridge.ANY_ACTIVE)
 
