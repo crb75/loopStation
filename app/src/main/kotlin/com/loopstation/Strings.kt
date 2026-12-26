@@ -74,6 +74,7 @@ interface Strings {
     val limiterHelp: String
     fun limiterCeilingLabel(db: Float): String
     fun limiterReduction(db: Float): String
+    fun limiterReleaseLabel(ms: Int): String
     val multiTrackTitle: String
     val multiTrackHelp: String
     val clearUpperTracksFirst: String
@@ -223,6 +224,7 @@ private object Fr : Strings {
     override val limiterTitle = "Limiteur de sortie"
     override val limiterHelp = "Empêche le mix de dépasser le plafond, sans saturation. S'applique aussi à l'export du mix."
     override fun limiterCeilingLabel(db: Float) = "Plafond : ${I18n.fmt("%.1f", db)} dB"
+    override fun limiterReleaseLabel(ms: Int) = "Relâchement : $ms ms"
     override fun limiterReduction(db: Float) =
         if (db > -0.05f) "Réduction en cours : aucune" else "Réduction en cours : ${I18n.fmt("%.1f", db)} dB"
     override val multiTrackTitle = "Mode multi-pistes (10 pistes)"
@@ -368,6 +370,7 @@ private object En : Strings {
     override val limiterTitle = "Output limiter"
     override val limiterHelp = "Keeps the mix under the ceiling, without distortion. Also applies to the mix export."
     override fun limiterCeilingLabel(db: Float) = "Ceiling: ${I18n.fmt("%.1f", db)} dB"
+    override fun limiterReleaseLabel(ms: Int) = "Release: $ms ms"
     override fun limiterReduction(db: Float) =
         if (db > -0.05f) "Current reduction: none" else "Current reduction: ${I18n.fmt("%.1f", db)} dB"
     override val multiTrackTitle = "Multitrack mode (10 tracks)"

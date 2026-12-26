@@ -669,8 +669,10 @@ void LoopEngine::processChunk(const float *in, float *out, int n) {
     float outPk = 0;
     bool limit = limiterOn.load(std::memory_order_relaxed);
     float minGain = 1;
-    if (limit) limiter_.setCeiling(limiterCeiling.load(std::memory_order_relaxed), sr_);
-    else limiter_.reset();
+    if (limit) {
+        limiter_.setParams(limiterCeiling.load(std::memory_order_relaxed), sr_, limiterRelease.load(std::memory_order_relaxed));
+    }
+    if (!limit) limiter_.reset();
     for (int i = 0; i < n; i++) {
         float l = mixL_[i], r = mixR_[i];
         if (limit) {

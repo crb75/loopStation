@@ -197,6 +197,7 @@ public:
     // Limiteur de sortie : quand il est actif, il remplace l'écrêtage doux de la sortie
     std::atomic<bool> limiterOn{false};
     std::atomic<float> limiterCeiling{Limiter::kDefaultCeilingDb};  // dB
+    std::atomic<float> limiterRelease{Limiter::kReleaseMs};         // millisecondes
     std::atomic<float> limiterGain{1.f};  // plus petit gain appliqué récemment (1 = rien de retiré)
 
     /** Chargement d'une session : loadTrack() pour chaque piste, puis loadCommit(). */

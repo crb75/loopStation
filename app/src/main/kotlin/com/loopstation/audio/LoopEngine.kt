@@ -31,7 +31,7 @@ internal object NativeBridge {
     external fun transformTrack(h: Long, track: Int, semitones: Float, tempoPercent: Float): Int
     external fun detectTempo(data: FloatArray, sampleRate: Int): Float
     external fun fxLoop(h: Long, mix: FloatArray)
-    external fun limiterLoop(mix: FloatArray, sampleRate: Int, ceilingDb: Float)
+    external fun limiterLoop(mix: FloatArray, sampleRate: Int, ceilingDb: Float, releaseMs: Float)
     external fun compLoop(
         data: FloatArray, sampleRate: Int, thresholdDb: Float, ratio: Float, attackMs: Float, releaseMs: Float,
     )
@@ -75,6 +75,7 @@ internal object NativeBridge {
     const val LIMITER_ON = 28
     const val LIMITER_CEILING = 29
     const val LIMITER_GAIN = 30
+    const val LIMITER_RELEASE = 31
 
     const val T_STATE = 100
     const val T_LEN = 101
@@ -269,6 +270,8 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
     /** Limiteur de la sortie du mix : plafond en dB, de [LIMITER_MIN_CEILING_DB] à 0. */
     var limiterOn: Boolean get() = flag(NativeBridge.LIMITER_ON); set(v) = put(NativeBridge.LIMITER_ON, v)
     var limiterCeiling: Float get() = g(NativeBridge.LIMITER_CEILING).toFloat(); set(v) = put(NativeBridge.LIMITER_CEILING, v)
+    /** Temps que met le limiteur à rendre le volume après une crête, en millisecondes. */
+    var limiterRelease: Float get() = g(NativeBridge.LIMITER_RELEASE).toFloat(); set(v) = put(NativeBridge.LIMITER_RELEASE, v)
     /** Réduction que le limiteur vient d'appliquer, en dB (0 = rien, négatif = il agit). */
     val limiterReductionDb: Float get() = 20f * kotlin.math.log10(g(NativeBridge.LIMITER_GAIN).toFloat().coerceIn(1e-4f, 1f))
     var quantize: Quantize
@@ -403,7 +406,7 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
         }
         if (send != null) NativeBridge.reverbLoop(send, out, sampleRate, reverbSize, reverbSeconds)
         NativeBridge.fxLoop(handle, out) // FILTRE, DELAY, LO-FI tels qu'ils sont réglés
-        if (limiterOn) NativeBridge.limiterLoop(out, sampleRate, limiterCeiling)
+        if (limiterOn) NativeBridge.limiterLoop(out, sampleRate, limiterCeiling, limiterRelease)
         var pk = 0f
         for (s in out) pk = max(pk, abs(s))
         if (pk > 0.98f) {
@@ -452,6 +455,8 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
 
         /** Pistes visibles à la fois : une « banque ». */
         const val LIMITER_MIN_CEILING_DB = -12f
+        const val LIMITER_MIN_RELEASE_MS = 20f
+        const val LIMITER_MAX_RELEASE_MS = 1000f
         const val REVERB_MIN_SECONDS = 0.3f
         const val REVERB_MAX_SECONDS = 6f
         const val BANK_SIZE = 5

@@ -110,6 +110,19 @@ fun SettingsDialog(vm: LoopViewModel, tick: State<Long>, onClose: () -> Unit) {
                         value = ceiling, valueRange = LoopEngine.LIMITER_MIN_CEILING_DB..0f, steps = 23,
                         onValueChange = { engine.limiterCeiling = (it * 2).roundToInt() / 2f },
                     )
+                    val release = engine.limiterRelease
+                    Text(S.limiterReleaseLabel(release.roundToInt()), color = TextHi)
+                    val span = ln(LoopEngine.LIMITER_MAX_RELEASE_MS / LoopEngine.LIMITER_MIN_RELEASE_MS)
+                    Slider(
+                        value = (ln(release / LoopEngine.LIMITER_MIN_RELEASE_MS) / span).coerceIn(0f, 1f),
+                        onValueChange = {
+                            // échelle logarithmique, arrondie à 5 ms près sous 200 ms et à 10 ms près au-dessus
+                            val raw = LoopEngine.LIMITER_MIN_RELEASE_MS * exp(it * span)
+                            val step = if (raw < 200f) 5f else 10f
+                            engine.limiterRelease = ((raw / step).roundToInt() * step)
+                                .coerceIn(LoopEngine.LIMITER_MIN_RELEASE_MS, LoopEngine.LIMITER_MAX_RELEASE_MS)
+                        },
+                    )
                     Text(S.limiterReduction(engine.limiterReductionDb), fontSize = 12.sp, color = TextDim)
                 }
 

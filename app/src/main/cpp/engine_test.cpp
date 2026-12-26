@@ -1074,7 +1074,7 @@ static void limiterHoldsOutputUnderCeiling() {
     // stéréo liée : un canal fort fait baisser l'autre du même gain
     float l = 1.f, r = 0.25f;
     loop::Limiter lim;
-    lim.setCeiling(-6, kSr);
+    lim.setParams(-6, kSr);
     lim.process(l, r);
     CHECK_NEAR(l, ceiling, 1e-5);
     CHECK_NEAR(r / l, 0.25, 1e-5);
@@ -1083,6 +1083,51 @@ static void limiterHoldsOutputUnderCeiling() {
     CHECK(peakOf(odd.l) <= 1.0001f);
     Out silent = play(0.f, true, -200);
     CHECK(peakOf(silent.l) == 0.f);
+}
+
+static void limiterReleaseIsAdjustable() {
+    // Un coup très fort et bref au début d'une boucle de 2 s, puis un son tenu sous le plafond.
+    const int len = kSr * 2;
+    std::vector<float> clip(len);
+    for (int i = 0; i < len; i++) {
+        clip[i] = (i < 480 ? 0.95f : 0.2f) * (float) std::sin(2 * M_PI * 1000.0 * i / kSr);
+    }
+    auto play = [&](float releaseMs) {
+        Rig r;
+        r.e.importTrack(0, clip.data(), len);
+        r.run(kBlock);
+        r.e.tracks[0].volume = 1;
+        r.e.limiterOn = true;
+        r.e.limiterCeiling = -12;
+        r.e.limiterRelease = releaseMs;
+        r.e.allStartStop();
+        r.run(len);
+        r.clearOut();
+        r.run(len);
+        return r.outL;
+    };
+    float ceiling = std::pow(10.f, -12 / 20.f);
+    std::vector<float> fast = play(20), slow = play(1000);
+    for (float v : fast) CHECK(std::fabs(v) <= ceiling * 1.0001f);
+    for (float v : slow) CHECK(std::fabs(v) <= ceiling * 1.0001f);
+    // 100 ms après le coup : relâchement court, le son tenu a retrouvé son niveau ; long, il est encore baissé
+    double held = 0.2 / std::sqrt(2.0);
+    CHECK_NEAR(rmsOf(fast, 4800, 9600), held, 0.03 * held);
+    CHECK(rmsOf(slow, 4800, 9600) < 0.5 * held);
+    // bien plus tard, le relâchement long a lui aussi rendu presque tout le volume
+    CHECK(rmsOf(slow, len - 9600, len) > 0.85 * held);
+    // le rendu d'export suit le même relâchement
+    std::vector<float> file(2 * len), fileL(len);
+    for (int i = 0; i < len; i++) file[2 * i] = file[2 * i + 1] = clip[i];
+    loop::renderLimiterLoop(file.data(), len, kSr, -12, 1000);
+    for (int i = 0; i < len; i++) fileL[i] = file[2 * i];
+    CHECK_NEAR(rmsOf(fileL, 4800, 9600) / rmsOf(slow, 4800, 9600), 1.0, 0.03);
+    CHECK_NEAR(rmsOf(fileL, 0, len) / rmsOf(slow, 0, len), 1.0, 0.03);
+    // hors bornes : ramené dans les limites, la sortie reste sous le plafond
+    std::vector<float> odd = play(-50);
+    for (float v : odd) CHECK(std::isfinite(v) && std::fabs(v) <= ceiling * 1.0001f);
+    odd = play(1e9f);
+    for (float v : odd) CHECK(std::isfinite(v) && std::fabs(v) <= ceiling * 1.0001f);
 }
 
 static void calibrationMeasuresRoundTripLatency() {
@@ -1130,6 +1175,7 @@ int main() {
         {"compressorIsPerTrackAndMatchesExport", compressorIsPerTrackAndMatchesExport},
         {"compressorAttackAndReleaseAreAdjustable", compressorAttackAndReleaseAreAdjustable},
         {"limiterHoldsOutputUnderCeiling", limiterHoldsOutputUnderCeiling},
+        {"limiterReleaseIsAdjustable", limiterReleaseIsAdjustable},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {
