@@ -295,7 +295,8 @@ fun TrackEditDialog(vm: LoopViewModel, track: Track, tick: State<Long>, onClose:
                 }
                 // vumètre de réduction, avec maintien de crête : la plus forte réduction récente reste affichée un instant
                 val compHold = remember(track.index) { PeakHold() }
-                val compHeld = -24f * compHold.update(-track.compReductionDb / 24f, now)
+                // (maintien calculé sur 40 dB, plus que la réduction maximale possible, pour ne pas plafonner la valeur)
+                val compHeld = -40f * compHold.update(-track.compReductionDb / 40f, now)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         S.compReduction(compHeld), fontSize = 12.sp,

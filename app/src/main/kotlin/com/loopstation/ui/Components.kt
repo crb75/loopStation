@@ -185,18 +185,26 @@ fun ReductionBar(reductionDb: Float, modifier: Modifier = Modifier, fullDb: Floa
     }
 }
 
+/** Réduction du compresseur qui remplit toute la hauteur de la barre d'une tranche, en dB. */
+const val REDUCTION_FULL_DB = 24f
+
 /**
  * Fader vertical avec vumètre intégré. Avec [nowNanos] (l'heure de l'image en cours), un repère
  * de crête reste un instant au niveau le plus haut atteint.
+ * [reductionDb] (négatif ou nul) est la réduction du compresseur de la piste : une fine barre ambre
+ * descend du haut, à droite du vumètre, sur toute la hauteur à [REDUCTION_FULL_DB] dB retirés.
  */
 @Composable
 fun Fader(
     value: Float, peak: Float, color: Color, modifier: Modifier = Modifier, nowNanos: Long? = null,
-    onChange: (Float) -> Unit,
+    reductionDb: Float = 0f, onChange: (Float) -> Unit,
 ) {
     val change by rememberUpdatedState(onChange)
     val hold = remember { PeakHold() }
     val held = if (nowNanos != null) hold.update(peak, nowNanos) else 0f
+    val reductionHold = remember { PeakHold() }
+    val reduction = (-reductionDb / REDUCTION_FULL_DB).coerceIn(0f, 1f)
+    val reductionHeld = if (nowNanos != null) reductionHold.update(reduction, nowNanos) else reduction
     Canvas(
         modifier.pointerInput(Unit) {
             val pad = 12.dp.toPx()
@@ -230,6 +238,17 @@ fun Fader(
                 if (held > 0.9f) Red else Green,
                 Offset(x, (pad + h * (1 - held)).coerceIn(pad, pad + h - mh)), Size(slotW, mh),
             )
+        }
+        if (reductionHeld > 0.004f) {
+            // réduction du compresseur : elle « pend » du haut, comme sur une console
+            val rw = 3.dp.toPx()
+            val rx = x + slotW + 3.dp.toPx()
+            drawRoundRect(Color.Black, Offset(rx, pad), Size(rw, h), CornerRadius(rw / 2))
+            if (reduction > 0.004f) {
+                drawRoundRect(Amber, Offset(rx, pad), Size(rw, (h * reduction).coerceAtLeast(rw)), CornerRadius(rw / 2))
+            }
+            val mh = 2.dp.toPx()
+            drawRect(Amber, Offset(rx, (pad + h * reductionHeld - mh).coerceIn(pad, pad + h - mh)), Size(rw, mh))
         }
         val ty = pad + h * (1 - value.coerceIn(0f, 1f))
         val tw = size.width.coerceAtMost(44.dp.toPx())

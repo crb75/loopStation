@@ -383,7 +383,10 @@ private fun TrackStrip(
 
         PanBar(tr.pan) { tr.pan = it }
 
-        Fader(tr.volume, tr.peak, disp.color, Modifier.weight(1f).fillMaxWidth(), nowNanos = now) { tr.volume = it }
+        Fader(
+            tr.volume, tr.peak, disp.color, Modifier.weight(1f).fillMaxWidth(), nowNanos = now,
+            reductionDb = if (tr.compActive) tr.compReductionDb else 0f,
+        ) { tr.volume = it }
 
         LoopButton(disp.color, lit, progress, openRec, 62.dp, onPress = { vm.pressMain(tr.index) }) {
             Text(
