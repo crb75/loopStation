@@ -1196,6 +1196,58 @@ static void compressorReportsItsReduction() {
     CHECK(reductionDb(0.2f, -30, 4, true) > -0.1);
 }
 
+static void compressorMakeupIsAdjustable() {
+    const int len = kSr * 2;
+    auto tone = [&](float amp) {
+        std::vector<float> clip(len);
+        for (int i = 0; i < len; i++) clip[i] = amp * (float) std::sin(2 * M_PI * 440.0 * i / kSr);
+        return clip;
+    };
+    // niveau joué par un son faible (sous le seuil) : il ne reçoit que le gain de compensation
+    auto level = [&](float threshold, float makeupDb) {
+        Rig r;
+        std::vector<float> clip = tone(0.004f);
+        r.e.importTrack(0, clip.data(), len);
+        r.run(kBlock);
+        r.e.tracks[0].volume = 1;
+        r.e.tracks[0].compThreshold = threshold;
+        r.e.tracks[0].compRatio = 4;
+        r.e.tracks[0].compMakeup = makeupDb;
+        r.e.allStartStop();
+        r.run(len);
+        r.clearOut();
+        r.run(len);
+        return rmsOf(r.outL, 0, len);
+    };
+    double plain = level(0, 0);
+    // à 0 dB, un son sous le seuil ressort tel quel ; à +6 dB, deux fois plus fort ; à +20 dB, dix fois
+    CHECK_NEAR(level(-30, 0) / plain, 1.0, 0.01);
+    CHECK_NEAR(level(-30, 6) / plain, std::pow(10.0, 6 / 20.0), 0.03);
+    CHECK_NEAR(level(-30, 20) / plain, 10.0, 0.2);
+    // automatique (valeur négative) : la moitié de la réduction maximale, soit 11,25 dB à -30 dB et 4:1
+    CHECK_NEAR(loop::Compressor::autoMakeupDb(-30, 4), 11.25, 1e-4);
+    CHECK_NEAR(level(-30, -1) / plain, std::pow(10.0, 11.25 / 20.0), 0.05);
+    CHECK_NEAR(level(-30, -50) / plain, level(-30, -1) / plain, 1e-6);
+    // au-delà de la borne : ramené à 24 dB
+    CHECK_NEAR(level(-30, 500) / plain, std::pow(10.0, 24 / 20.0), 0.4);
+    // le rendu d'export suit le même gain
+    std::vector<float> file = tone(0.004f);
+    loop::renderCompLoop(file.data(), len, kSr, -30, 4, 5, 120, 6);
+    CHECK_NEAR(rmsOf(file, 0, len) / level(-30, 6), 1.0, 0.02);
+    // le gain manuel ne change pas la réduction mesurée
+    Rig r;
+    std::vector<float> loud = tone(0.2f);
+    r.e.importTrack(0, loud.data(), len);
+    r.run(kBlock);
+    r.e.tracks[0].volume = 1;
+    r.e.tracks[0].compThreshold = -30;
+    r.e.tracks[0].compRatio = 4;
+    r.e.tracks[0].compMakeup = 18;
+    r.e.allStartStop();
+    r.run(len);
+    CHECK_NEAR(20.0 * std::log10(r.e.tracks[0].compGain.load()), -12.0, 1.0);
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -1241,6 +1293,7 @@ int main() {
         {"compressorIsPerTrackAndMatchesExport", compressorIsPerTrackAndMatchesExport},
         {"compressorAttackAndReleaseAreAdjustable", compressorAttackAndReleaseAreAdjustable},
         {"compressorReportsItsReduction", compressorReportsItsReduction},
+        {"compressorMakeupIsAdjustable", compressorMakeupIsAdjustable},
         {"limiterHoldsOutputUnderCeiling", limiterHoldsOutputUnderCeiling},
         {"limiterReleaseIsAdjustable", limiterReleaseIsAdjustable},
         {"outputMetersFollowEachChannel", outputMetersFollowEachChannel},

@@ -39,6 +39,8 @@ import com.loopstation.audio.TrackState
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.roundToInt
+import com.loopstation.audio.COMP_AUTO_MAKEUP
+import com.loopstation.audio.COMP_MAX_MAKEUP_DB
 import com.loopstation.audio.COMP_MAX_RATIO
 import com.loopstation.audio.COMP_MIN_THRESHOLD_DB
 import com.loopstation.audio.CompTime
@@ -293,6 +295,17 @@ fun TrackEditDialog(vm: LoopViewModel, track: Track, tick: State<Long>, onClose:
                 CompTimeSlider(S.compReleaseLabel(track.compRelease.roundToInt()), CompTime.RELEASE, track.compRelease) {
                     track.compRelease = it
                 }
+                // gain de compensation : automatique tant qu'on n'a pas touché au curseur ; AUTO y revient
+                val autoMakeup = track.compMakeup < 0f
+                val makeup = if (autoMakeup) track.compAutoMakeupDb else track.compMakeup
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(S.compMakeupLabel(makeup, autoMakeup), color = TextHi, modifier = Modifier.weight(1f))
+                    Chip("AUTO", autoMakeup) { track.compMakeup = COMP_AUTO_MAKEUP }
+                }
+                Slider(
+                    value = makeup.coerceIn(0f, COMP_MAX_MAKEUP_DB), valueRange = 0f..COMP_MAX_MAKEUP_DB, steps = 47,
+                    onValueChange = { track.compMakeup = (it * 2).roundToInt() / 2f },
+                )
                 // vumètre de réduction, avec maintien de crête : la plus forte réduction récente reste affichée un instant
                 val compHold = remember(track.index) { PeakHold() }
                 // (maintien calculé sur 40 dB, plus que la réduction maximale possible, pour ne pas plafonner la valeur)

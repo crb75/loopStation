@@ -5,8 +5,9 @@ namespace loop {
 
 /**
  * Compresseur mono : au-dessus du seuil, le niveau ne monte plus que de 1 dB pour « ratio » dB
- * en entrée. Le volume perdu est en partie rendu par un gain de compensation automatique, de
- * sorte que les passages faibles remontent et que les forts restent à peu près à leur place.
+ * en entrée. Le volume perdu est rendu par un gain de compensation : automatique (une part de
+ * la réduction maximale, de sorte que les passages faibles remontent et que les forts restent à
+ * peu près à leur place) ou fixé à la main.
  * L'attaque est le temps mis à réagir à un son qui monte, le relâchement celui mis à rendre
  * le volume quand il retombe. setParams() et process() tournent sur le fil audio.
  */
@@ -18,9 +19,19 @@ public:
     static constexpr float kAttackMs = 5.f, kMinAttackMs = 1.f, kMaxAttackMs = 100.f;
     static constexpr float kReleaseMs = 120.f, kMinReleaseMs = 20.f, kMaxReleaseMs = 1000.f;
 
-    /** Seuil en dB (0 = jamais atteint), ratio (1 = pas de compression), attaque et relâchement en ms. */
+    // Gain de compensation, en dB : valeur négative = automatique, sinon de 0 à kMaxMakeupDb
+    static constexpr float kAutoMakeup = -1.f;
+    static constexpr float kMaxMakeupDb = 24.f;
+
+    /** Gain de compensation automatique pour ce seuil et ce ratio, en dB. */
+    static float autoMakeupDb(float thresholdDb, float ratio);
+
+    /**
+     * Seuil en dB (0 = jamais atteint), ratio (1 = pas de compression), attaque et relâchement en ms,
+     * gain de compensation en dB (négatif = automatique).
+     */
     void setParams(float thresholdDb, float ratio, int sampleRate,
-                   float attackMs = kAttackMs, float releaseMs = kReleaseMs);
+                   float attackMs = kAttackMs, float releaseMs = kReleaseMs, float makeupDb = kAutoMakeup);
     /** Faux quand le réglage ne change rien au son : il n'a pas à passer par process(). */
     bool active() const { return active_; }
     void reset() { peak_ = env_ = 0; reduction_ = 1; }
@@ -30,7 +41,7 @@ public:
     float process(float x);
 
 private:
-    float thresholdDb_ = 0, ratio_ = 1, attackMs_ = 0, releaseMs_ = 0;
+    float thresholdDb_ = 0, ratio_ = 1, attackMs_ = 0, releaseMs_ = 0, makeupDb_ = kAutoMakeup;
     int sr_ = 0;
     bool active_ = false;
     float threshold_ = 1;  // seuil en amplitude
@@ -47,6 +58,7 @@ private:
  * est remplacé par ce qu'on entend une fois la boucle installée.
  */
 void renderCompLoop(float *buf, int n, int sampleRate, float thresholdDb, float ratio,
-                    float attackMs = Compressor::kAttackMs, float releaseMs = Compressor::kReleaseMs);
+                    float attackMs = Compressor::kAttackMs, float releaseMs = Compressor::kReleaseMs,
+                    float makeupDb = Compressor::kAutoMakeup);
 
 }  // namespace loop

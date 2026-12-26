@@ -147,6 +147,7 @@ interface Strings {
     fun compAttackLabel(ms: Int): String
     fun compReleaseLabel(ms: Int): String
     fun compReduction(db: Float): String
+    fun compMakeupLabel(db: Float, auto: Boolean): String
     val compHelp: String
     fun reverbSizeLabel(percent: Int): String
     fun reverbTimeLabel(seconds: Float): String
@@ -302,8 +303,10 @@ private object Fr : Strings {
     override fun compReleaseLabel(ms: Int) = "Relâchement : $ms ms"
     override fun compReduction(db: Float) =
         if (db > -0.05f) "Réduction : aucune" else "Réduction : ${I18n.fmt("%.1f", db)} dB"
-    override val compHelp = "Au-dessus du seuil, le son est tassé selon le ratio ; le niveau est compensé " +
-        "automatiquement, ce qui remonte les passages faibles. Une attaque longue laisse passer le début " +
+    override fun compMakeupLabel(db: Float, auto: Boolean) =
+        "Compensation : +${I18n.fmt("%.1f", db)} dB" + if (auto) " (auto)" else ""
+    override val compHelp = "Au-dessus du seuil, le son est tassé selon le ratio ; la compensation rend le " +
+        "volume perdu, ce qui remonte les passages faibles (AUTO la règle d'après le seuil et le ratio). Une attaque longue laisse passer le début " +
         "des notes ; un relâchement long rend le volume plus lentement."
     override fun reverbSizeLabel(percent: Int) = "Taille : $percent %"
     override fun reverbTimeLabel(seconds: Float) = "Durée : ${I18n.fmt("%.1f", seconds)} s"
@@ -448,8 +451,10 @@ private object En : Strings {
     override fun compReleaseLabel(ms: Int) = "Release: $ms ms"
     override fun compReduction(db: Float) =
         if (db > -0.05f) "Reduction: none" else "Reduction: ${I18n.fmt("%.1f", db)} dB"
-    override val compHelp = "Above the threshold, the sound is squeezed by the ratio; the level is made up " +
-        "automatically, which lifts the quiet parts. A long attack lets the start of notes through; " +
+    override fun compMakeupLabel(db: Float, auto: Boolean) =
+        "Makeup gain: +${I18n.fmt("%.1f", db)} dB" + if (auto) " (auto)" else ""
+    override val compHelp = "Above the threshold, the sound is squeezed by the ratio; the makeup gain gives back " +
+        "the lost volume, which lifts the quiet parts (AUTO sets it from threshold and ratio). A long attack lets the start of notes through; " +
         "a long release gives the volume back more slowly."
     override fun reverbSizeLabel(percent: Int) = "Size: $percent%"
     override fun reverbTimeLabel(seconds: Float) = "Decay: ${I18n.fmt("%.1f", seconds)} s"

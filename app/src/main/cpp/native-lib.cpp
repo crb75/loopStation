@@ -153,7 +153,7 @@ enum Param {
     REVERB_SIZE, REVERB_SECONDS, LIMITER_ON, LIMITER_CEILING, LIMITER_GAIN, LIMITER_RELEASE, OUTPUT_PEAK_L, OUTPUT_PEAK_R,
     T_STATE = 100, T_LEN, T_ORIGIN, T_VOLUME, T_PAN, T_REVERSE, T_PEAK, T_HAS_LAYER, T_LAYER_ON, T_PITCH, T_TEMPO, T_REVERB,
     T_EQ_LOW, T_EQ_MID, T_EQ_HIGH, T_EQ_LOW_HZ, T_EQ_MID_HZ, T_EQ_HIGH_HZ,
-    T_COMP_THRESHOLD, T_COMP_RATIO, T_COMP_ATTACK, T_COMP_RELEASE, T_COMP_GAIN,
+    T_COMP_THRESHOLD, T_COMP_RATIO, T_COMP_ATTACK, T_COMP_RELEASE, T_COMP_GAIN, T_COMP_MAKEUP,
 };
 enum Command {
     MAIN = 0, STOP, CLEAR, UNDO_REDO, TOGGLE_REVERSE, ALL_START_STOP, CLEAR_ALL, CALIBRATE, RESET_CAL, MAINTENANCE,
@@ -198,6 +198,7 @@ Java_com_loopstation_audio_NativeBridge_get(JNIEnv *, jobject, jlong h, jint id,
             case T_COMP_ATTACK: return t.compAttack.load();
             case T_COMP_RELEASE: return t.compRelease.load();
             case T_COMP_GAIN: return t.compGain.load();
+            case T_COMP_MAKEUP: return t.compMakeup.load();
             default: return 0;
         }
     }
@@ -256,7 +257,9 @@ Java_com_loopstation_audio_NativeBridge_set(JNIEnv *, jobject, jlong h, jint id,
         else if (id == T_EQ_HIGH_HZ) t.eqHighHz = std::clamp((float) v, loop::Eq3::kHighMinHz, loop::Eq3::kHighMaxHz);
         else if (id == T_COMP_THRESHOLD) t.compThreshold = std::clamp((float) v, loop::Compressor::kMinThresholdDb, 0.f);
         else if (id == T_COMP_RATIO) t.compRatio = std::clamp((float) v, 1.f, loop::Compressor::kMaxRatio);
-        else if (id == T_COMP_ATTACK) {
+        else if (id == T_COMP_MAKEUP) {
+            t.compMakeup = v < 0 ? loop::Compressor::kAutoMakeup : std::min((float) v, loop::Compressor::kMaxMakeupDb);
+        } else if (id == T_COMP_ATTACK) {
             t.compAttack = std::clamp((float) v, loop::Compressor::kMinAttackMs, loop::Compressor::kMaxAttackMs);
         } else if (id == T_COMP_RELEASE) {
             t.compRelease = std::clamp((float) v, loop::Compressor::kMinReleaseMs, loop::Compressor::kMaxReleaseMs);
@@ -406,12 +409,12 @@ Java_com_loopstation_audio_NativeBridge_limiterLoop(JNIEnv *env, jobject, jfloat
 JNIEXPORT void JNICALL
 Java_com_loopstation_audio_NativeBridge_compLoop(JNIEnv *env, jobject, jfloatArray data, jint sampleRate,
                                                  jfloat thresholdDb, jfloat ratio, jfloat attackMs,
-                                                 jfloat releaseMs) {
+                                                 jfloat releaseMs, jfloat makeupDb) {
     if (!data) return;
     jsize len = env->GetArrayLength(data);
     jfloat *p = env->GetFloatArrayElements(data, nullptr);
     if (!p) return;
-    loop::renderCompLoop(p, len, sampleRate, thresholdDb, ratio, attackMs, releaseMs);
+    loop::renderCompLoop(p, len, sampleRate, thresholdDb, ratio, attackMs, releaseMs, makeupDb);
     env->ReleaseFloatArrayElements(data, p, 0);
 }
 

@@ -732,7 +732,8 @@ void LoopEngine::mixTrack(Track &tr, int64_t tau0, int n) {
                    tr.eqMidHz.load(std::memory_order_relaxed), tr.eqHighHz.load(std::memory_order_relaxed));
     bool eqOn = tr.eq.active();
     tr.comp.setParams(tr.compThreshold.load(std::memory_order_relaxed), tr.compRatio.load(std::memory_order_relaxed), sr_,
-                      tr.compAttack.load(std::memory_order_relaxed), tr.compRelease.load(std::memory_order_relaxed));
+                      tr.compAttack.load(std::memory_order_relaxed), tr.compRelease.load(std::memory_order_relaxed),
+                      tr.compMakeup.load(std::memory_order_relaxed));
     bool compOn = tr.comp.active();
     float minComp = 1;
     float pk = 0;

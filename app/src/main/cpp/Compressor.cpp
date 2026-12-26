@@ -9,13 +9,23 @@ namespace {
 const float kMakeupShare = 0.5f;  // part de la réduction maximale rendue par le gain de compensation
 }  // namespace
 
-void Compressor::setParams(float thresholdDb, float ratio, int sampleRate, float attackMs, float releaseMs) {
+float Compressor::autoMakeupDb(float thresholdDb, float ratio) {
+    thresholdDb = std::clamp(thresholdDb, kMinThresholdDb, 0.f);
+    ratio = std::clamp(ratio, 1.f, kMaxRatio);
+    // un son à pleine échelle perd -seuil × (1 - 1/ratio) dB : on en rend une partie
+    return -thresholdDb * (1.f - 1.f / ratio) * kMakeupShare;
+}
+
+void Compressor::setParams(float thresholdDb, float ratio, int sampleRate, float attackMs, float releaseMs,
+                           float makeupDb) {
     thresholdDb = std::clamp(thresholdDb, kMinThresholdDb, 0.f);
     ratio = std::clamp(ratio, 1.f, kMaxRatio);
     attackMs = std::clamp(attackMs, kMinAttackMs, kMaxAttackMs);
     releaseMs = std::clamp(releaseMs, kMinReleaseMs, kMaxReleaseMs);
+    makeupDb = makeupDb < 0 ? kAutoMakeup : std::min(makeupDb, kMaxMakeupDb);
     if (thresholdDb == thresholdDb_ && ratio == ratio_ && sampleRate == sr_ &&
-        attackMs == attackMs_ && releaseMs == releaseMs_) return;
+        attackMs == attackMs_ && releaseMs == releaseMs_ && makeupDb == makeupDb_) return;
+    makeupDb_ = makeupDb;
     attackMs_ = attackMs;
     releaseMs_ = releaseMs;
     thresholdDb_ = thresholdDb;
@@ -25,8 +35,7 @@ void Compressor::setParams(float thresholdDb, float ratio, int sampleRate, float
     active_ = thresholdDb < 0 && ratio > 1;
     threshold_ = std::pow(10.f, thresholdDb / 20.f);
     slope_ = 1.f / ratio - 1.f;
-    // un son à pleine échelle perd -seuil × (1 - 1/ratio) dB : on en rend une partie
-    makeup_ = std::pow(10.f, -thresholdDb * (1.f - 1.f / ratio) * kMakeupShare / 20.f);
+    makeup_ = std::pow(10.f, (makeupDb < 0 ? autoMakeupDb(thresholdDb, ratio) : makeupDb) / 20.f);
     attack_ = 1.f - std::exp(-1000.f / (attackMs * sampleRate));
     release_ = 1.f - std::exp(-1000.f / (releaseMs * sampleRate));
     if (!wasActive) reset();
@@ -43,10 +52,10 @@ float Compressor::process(float x) {
 }
 
 void renderCompLoop(float *buf, int n, int sampleRate, float thresholdDb, float ratio, float attackMs,
-                    float releaseMs) {
+                    float releaseMs, float makeupDb) {
     if (n <= 0) return;
     Compressor comp;
-    comp.setParams(thresholdDb, ratio, sampleRate, attackMs, releaseMs);
+    comp.setParams(thresholdDb, ratio, sampleRate, attackMs, releaseMs, makeupDb);
     if (!comp.active()) return;
     // la fin de la boucle précède son début : on y passe d'abord, pour que le suiveur soit en régime
     for (int i = std::max(0, n - 4 * sampleRate); i < n; i++) comp.process(buf[i]);

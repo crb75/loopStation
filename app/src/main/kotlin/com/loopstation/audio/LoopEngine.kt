@@ -34,6 +34,7 @@ internal object NativeBridge {
     external fun limiterLoop(mix: FloatArray, sampleRate: Int, ceilingDb: Float, releaseMs: Float)
     external fun compLoop(
         data: FloatArray, sampleRate: Int, thresholdDb: Float, ratio: Float, attackMs: Float, releaseMs: Float,
+        makeupDb: Float,
     )
     external fun eqLoop(
         data: FloatArray, sampleRate: Int, low: Float, mid: Float, high: Float, lowHz: Float, midHz: Float, highHz: Float,
@@ -102,6 +103,7 @@ internal object NativeBridge {
     const val T_COMP_ATTACK = 120
     const val T_COMP_RELEASE = 121
     const val T_COMP_GAIN = 122
+    const val T_COMP_MAKEUP = 123
 
     const val CMD_MAIN = 0
     const val CMD_STOP = 1
@@ -164,6 +166,12 @@ class Track internal constructor(private val h: Long, val index: Int) {
         get() = g(NativeBridge.T_COMP_RATIO).toFloat()
         set(v) = NativeBridge.set(h, NativeBridge.T_COMP_RATIO, index, v.toDouble())
     val compActive: Boolean get() = compThreshold < 0f && compRatio > 1f
+    /** Gain de compensation du compresseur, en dB : [COMP_AUTO_MAKEUP] (automatique) ou de 0 à [COMP_MAX_MAKEUP_DB]. */
+    var compMakeup: Float
+        get() = g(NativeBridge.T_COMP_MAKEUP).toFloat()
+        set(v) = NativeBridge.set(h, NativeBridge.T_COMP_MAKEUP, index, v.toDouble())
+    /** Gain de compensation appliqué en mode automatique : la moitié de la réduction maximale (même calcul que Compressor.cpp). */
+    val compAutoMakeupDb: Float get() = -compThreshold * (1f - 1f / compRatio.coerceAtLeast(1f)) * 0.5f
     /** Réduction que le compresseur vient d'appliquer, en dB, hors compensation (0 = rien, négatif = il agit). */
     val compReductionDb: Float get() = 20f * kotlin.math.log10(g(NativeBridge.T_COMP_GAIN).toFloat().coerceIn(1e-4f, 1f))
     /** Temps de réaction du compresseur, en millisecondes (voir [CompTime]). */
@@ -193,7 +201,11 @@ class TrackData(
     val eqLowHz: Float = EqBand.LOW.defaultHz, val eqMidHz: Float = EqBand.MID.defaultHz,
     val eqHighHz: Float = EqBand.HIGH.defaultHz, val compThreshold: Float = 0f, val compRatio: Float = COMP_DEFAULT_RATIO,
     val compAttack: Float = CompTime.ATTACK.defaultMs, val compRelease: Float = CompTime.RELEASE.defaultMs,
+    val compMakeup: Float = COMP_AUTO_MAKEUP,
 )
+
+const val COMP_AUTO_MAKEUP = -1f
+const val COMP_MAX_MAKEUP_DB = 24f
 
 /** Temps du compresseur : valeur par défaut et bornes de réglage, en millisecondes (mêmes valeurs que Compressor.h). */
 enum class CompTime(val defaultMs: Float, val minMs: Float, val maxMs: Float) {
@@ -311,7 +323,7 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
     /** Photo des pistes non vides (overdub actif fusionné) pour sauvegarde. */
     fun snapshotTracks(): List<TrackData?> = tracks.map { tr ->
         NativeBridge.trackData(handle, tr.index)?.let { TrackData(it, it.size, tr.originT, tr.volume, tr.reverse, tr.pan, tr.reverb, tr.eqLow, tr.eqMid, tr.eqHigh, tr.eqLowHz, tr.eqMidHz, tr.eqHighHz,
-                tr.compThreshold, tr.compRatio, tr.compAttack, tr.compRelease)
+                tr.compThreshold, tr.compRatio, tr.compAttack, tr.compRelease, tr.compMakeup)
         }
     }
 
@@ -329,6 +341,7 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
                 tracks[i].compRatio = d.compRatio
                 tracks[i].compAttack = d.compAttack
                 tracks[i].compRelease = d.compRelease
+                tracks[i].compMakeup = d.compMakeup
             }
         }
         NativeBridge.loadCommit(handle, measureLen, loopLen, bpm, beats)
@@ -377,7 +390,7 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
             NativeBridge.eqLoop(out, sampleRate, d.eqLow, d.eqMid, d.eqHigh, d.eqLowHz, d.eqMidHz, d.eqHighHz)
         }
         if (d.compThreshold < 0f && d.compRatio > 1f) {
-            NativeBridge.compLoop(out, sampleRate, d.compThreshold, d.compRatio, d.compAttack, d.compRelease)
+            NativeBridge.compLoop(out, sampleRate, d.compThreshold, d.compRatio, d.compAttack, d.compRelease, d.compMakeup)
         }
         return out
     }

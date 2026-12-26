@@ -48,6 +48,7 @@ class Storage(private val context: Context) {
                     .put("eqLowHz", d.eqLowHz.toDouble()).put("eqMidHz", d.eqMidHz.toDouble()).put("eqHighHz", d.eqHighHz.toDouble())
                     .put("compThreshold", d.compThreshold.toDouble()).put("compRatio", d.compRatio.toDouble())
                     .put("compAttack", d.compAttack.toDouble()).put("compRelease", d.compRelease.toDouble())
+                    .put("compMakeup", d.compMakeup.toDouble())
             )
         }
         val meta = JSONObject()
@@ -88,6 +89,7 @@ class Storage(private val context: Context) {
                         o.optDouble("eqHighHz", 4000.0).toFloat(),
                         o.optDouble("compThreshold", 0.0).toFloat(), o.optDouble("compRatio", 4.0).toFloat(),
                         o.optDouble("compAttack", 5.0).toFloat(), o.optDouble("compRelease", 120.0).toFloat(),
+                        o.optDouble("compMakeup", -1.0).toFloat(),
                     )
                 )
             }
