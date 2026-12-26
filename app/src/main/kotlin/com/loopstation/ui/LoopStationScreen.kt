@@ -174,19 +174,19 @@ private fun TopBar(
                 "LOOP STATION", color = TextHi, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp,
                 maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 3.dp),
             )
-            tick.value
+            val now = tick.value
             val err = vm.io.error
             if (err != null) {
                 Text(S.audioError(err), color = Red, fontSize = 10.sp, maxLines = 1)
             } else {
                 // Trois lignes serrées, pour ne pas prendre de hauteur aux faders : entrée, sortie (après
                 // limiteur) et réduction du limiteur, dont la barre et la valeur n'apparaissent que lorsqu'il agit.
-                MeterRow("IN", TextDim) { LevelBar(vm.engine.inputPeak, Modifier.width(58.dp)) }
+                MeterRow("IN", TextDim) { LevelBar(vm.engine.inputPeak, Modifier.width(58.dp), nowNanos = now) }
                 MeterRow("OUT", TextDim) {
                     // stéréo : gauche au-dessus, droite en dessous
                     Column(Modifier.width(58.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        LevelBar(vm.engine.outputPeakL, height = 4.dp)
-                        LevelBar(vm.engine.outputPeakR, height = 4.dp)
+                        LevelBar(vm.engine.outputPeakL, height = 4.dp, nowNanos = now)
+                        LevelBar(vm.engine.outputPeakR, height = 4.dp, nowNanos = now)
                     }
                 }
                 if (vm.engine.limiterOn) {

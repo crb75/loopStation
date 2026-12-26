@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,17 +99,57 @@ fun Chip(
     }
 }
 
+/**
+ * Maintien de crête d'un vumètre : garde le niveau le plus haut atteint pendant [HOLD_NANOS],
+ * puis le laisse redescendre jusqu'au niveau courant.
+ */
+class PeakHold {
+    private var value = 0f
+    private var heldAt = 0L
+    private var last = 0L
+
+    /** À appeler à chaque image avec le niveau courant et l'heure de l'image ; renvoie la crête à afficher. */
+    fun update(level: Float, nowNanos: Long): Float {
+        val l = level.coerceIn(0f, 1f)
+        if (l >= value) {
+            value = l
+            heldAt = nowNanos
+        } else if (nowNanos - heldAt > HOLD_NANOS) {
+            val dt = ((nowNanos - last).coerceIn(0L, 100_000_000L)) / 1e9f
+            value = (value - FALL_PER_SECOND * dt).coerceAtLeast(l)
+        }
+        last = nowNanos
+        return value
+    }
+
+    companion object {
+        const val HOLD_NANOS = 1_200_000_000L
+        const val FALL_PER_SECOND = 1.5f
+    }
+}
+
+/**
+ * Barre de niveau. Avec [nowNanos] (l'heure de l'image en cours), un repère de crête reste un
+ * instant au niveau le plus haut atteint.
+ */
 @Composable
-fun LevelBar(level: Float, modifier: Modifier = Modifier, height: Dp = 6.dp) {
+fun LevelBar(level: Float, modifier: Modifier = Modifier, height: Dp = 6.dp, nowNanos: Long? = null) {
+    val hold = remember { PeakHold() }
+    val peak = if (nowNanos != null) hold.update(level, nowNanos) else 0f
     Canvas(modifier.height(height).fillMaxWidth()) {
         val r = CornerRadius(size.height / 2)
         drawRoundRect(PanelHi, cornerRadius = r)
         val l = level.coerceIn(0f, 1f)
+        fun colorOf(v: Float) = if (v > 0.9f) Red else if (v > 0.6f) Amber else Green
         if (l > 0.01f) {
-            drawRoundRect(
-                if (l > 0.9f) Red else if (l > 0.6f) Amber else Green,
-                size = Size(size.width * l, size.height),
-                cornerRadius = r,
+            drawRoundRect(colorOf(l), size = Size(size.width * l, size.height), cornerRadius = r)
+        }
+        if (peak > 0.02f) {
+            val w = 2.dp.toPx()
+            drawRect(
+                colorOf(peak),
+                topLeft = Offset((size.width * peak - w).coerceIn(0f, size.width - w), 0f),
+                size = Size(w, size.height),
             )
         }
     }
