@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -236,7 +237,7 @@ fun TrackEditDialog(vm: LoopViewModel, track: Track, tick: State<Long>, onClose:
             }
         },
         text = {
-            tick.value
+            val now = tick.value
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val reverb = track.reverb
                 Text(S.reverbLabel((reverb * 100).roundToInt()), fontWeight = FontWeight.SemiBold, color = TextHi)
@@ -291,6 +292,16 @@ fun TrackEditDialog(vm: LoopViewModel, track: Track, tick: State<Long>, onClose:
                 }
                 CompTimeSlider(S.compReleaseLabel(track.compRelease.roundToInt()), CompTime.RELEASE, track.compRelease) {
                     track.compRelease = it
+                }
+                // vumètre de réduction, avec maintien de crête : la plus forte réduction récente reste affichée un instant
+                val compHold = remember(track.index) { PeakHold() }
+                val compHeld = -24f * compHold.update(-track.compReductionDb / 24f, now)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        S.compReduction(compHeld), fontSize = 12.sp,
+                        color = if (compHeld <= -0.05f) Amber else TextDim, modifier = Modifier.width(150.dp),
+                    )
+                    ReductionBar(track.compReductionDb, Modifier.weight(1f), fullDb = 24f, heldDb = compHeld)
                 }
                 Text(S.compHelp, fontSize = 12.sp)
 

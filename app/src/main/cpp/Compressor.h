@@ -23,7 +23,9 @@ public:
                    float attackMs = kAttackMs, float releaseMs = kReleaseMs);
     /** Faux quand le réglage ne change rien au son : il n'a pas à passer par process(). */
     bool active() const { return active_; }
-    void reset() { peak_ = env_ = 0; }
+    void reset() { peak_ = env_ = 0; reduction_ = 1; }
+    /** Gain retiré par la compression à la dernière frame, hors compensation (1 = rien de retiré). */
+    float reduction() const { return reduction_; }
 
     float process(float x);
 
@@ -35,6 +37,7 @@ private:
     float slope_ = 0;      // 1 / ratio - 1
     float makeup_ = 1;
     float attack_ = 0, release_ = 0;
+    float reduction_ = 1;
     float peak_ = 0;  // crête du signal, qui retombe au rythme du relâchement
     float env_ = 0;   // la même, lissée au rythme de l'attaque : c'est elle qui commande le gain
 };

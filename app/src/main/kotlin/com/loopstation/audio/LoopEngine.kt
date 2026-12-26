@@ -101,6 +101,7 @@ internal object NativeBridge {
     const val T_COMP_RATIO = 119
     const val T_COMP_ATTACK = 120
     const val T_COMP_RELEASE = 121
+    const val T_COMP_GAIN = 122
 
     const val CMD_MAIN = 0
     const val CMD_STOP = 1
@@ -163,6 +164,8 @@ class Track internal constructor(private val h: Long, val index: Int) {
         get() = g(NativeBridge.T_COMP_RATIO).toFloat()
         set(v) = NativeBridge.set(h, NativeBridge.T_COMP_RATIO, index, v.toDouble())
     val compActive: Boolean get() = compThreshold < 0f && compRatio > 1f
+    /** Réduction que le compresseur vient d'appliquer, en dB, hors compensation (0 = rien, négatif = il agit). */
+    val compReductionDb: Float get() = 20f * kotlin.math.log10(g(NativeBridge.T_COMP_GAIN).toFloat().coerceIn(1e-4f, 1f))
     /** Temps de réaction du compresseur, en millisecondes (voir [CompTime]). */
     var compAttack: Float
         get() = g(NativeBridge.T_COMP_ATTACK).toFloat()

@@ -38,9 +38,8 @@ float Compressor::process(float x) {
     float a = std::fabs(x);
     peak_ = a > peak_ ? a : peak_ + (a - peak_) * release_;
     env_ += (peak_ - env_) * attack_;
-    float gain = makeup_;
-    if (env_ > threshold_) gain *= std::exp(slope_ * std::log(env_ / threshold_));
-    return x * gain;
+    reduction_ = env_ > threshold_ ? std::exp(slope_ * std::log(env_ / threshold_)) : 1.f;
+    return x * makeup_ * reduction_;
 }
 
 void renderCompLoop(float *buf, int n, int sampleRate, float thresholdDb, float ratio, float attackMs,

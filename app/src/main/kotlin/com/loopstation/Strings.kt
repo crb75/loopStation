@@ -146,6 +146,7 @@ interface Strings {
     fun compRatioLabel(ratio: Float): String
     fun compAttackLabel(ms: Int): String
     fun compReleaseLabel(ms: Int): String
+    fun compReduction(db: Float): String
     val compHelp: String
     fun reverbSizeLabel(percent: Int): String
     fun reverbTimeLabel(seconds: Float): String
@@ -299,6 +300,8 @@ private object Fr : Strings {
     override fun compRatioLabel(ratio: Float) = "Ratio : ${I18n.fmt("%.1f", ratio)}:1"
     override fun compAttackLabel(ms: Int) = "Attaque : $ms ms"
     override fun compReleaseLabel(ms: Int) = "Relâchement : $ms ms"
+    override fun compReduction(db: Float) =
+        if (db > -0.05f) "Réduction : aucune" else "Réduction : ${I18n.fmt("%.1f", db)} dB"
     override val compHelp = "Au-dessus du seuil, le son est tassé selon le ratio ; le niveau est compensé " +
         "automatiquement, ce qui remonte les passages faibles. Une attaque longue laisse passer le début " +
         "des notes ; un relâchement long rend le volume plus lentement."
@@ -443,6 +446,8 @@ private object En : Strings {
     override fun compRatioLabel(ratio: Float) = "Ratio: ${I18n.fmt("%.1f", ratio)}:1"
     override fun compAttackLabel(ms: Int) = "Attack: $ms ms"
     override fun compReleaseLabel(ms: Int) = "Release: $ms ms"
+    override fun compReduction(db: Float) =
+        if (db > -0.05f) "Reduction: none" else "Reduction: ${I18n.fmt("%.1f", db)} dB"
     override val compHelp = "Above the threshold, the sound is squeezed by the ratio; the level is made up " +
         "automatically, which lifts the quiet parts. A long attack lets the start of notes through; " +
         "a long release gives the volume back more slowly."

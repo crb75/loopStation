@@ -634,6 +634,7 @@ void LoopEngine::processChunk(const float *in, float *out, int n) {
     } else {
         for (int i = 0; i < trackCount_; i++) {
             tracks[i].peak = tracks[i].peak.load(std::memory_order_relaxed) * meterDecay_;
+            tracks[i].compGain = 1.f;
         }
     }
 
@@ -707,6 +708,7 @@ void LoopEngine::mixTrack(Track &tr, int64_t tau0, int n) {
     int len = tr.len.load(std::memory_order_relaxed);
     if (!base || len <= 0 || base->size < len) {
         tr.peak = tr.peak.load(std::memory_order_relaxed) * meterDecay_;
+        tr.compGain = 1.f;
         return;
     }
     TrackState st = tr.state.load(std::memory_order_relaxed);
@@ -732,6 +734,7 @@ void LoopEngine::mixTrack(Track &tr, int64_t tau0, int n) {
     tr.comp.setParams(tr.compThreshold.load(std::memory_order_relaxed), tr.compRatio.load(std::memory_order_relaxed), sr_,
                       tr.compAttack.load(std::memory_order_relaxed), tr.compRelease.load(std::memory_order_relaxed));
     bool compOn = tr.comp.active();
+    float minComp = 1;
     float pk = 0;
     for (int i = 0; i < n; i++) {
         bool audible = playing || (pending && tau0 + i >= recTo);
@@ -745,7 +748,10 @@ void LoopEngine::mixTrack(Track &tr, int64_t tau0, int n) {
             float s = buf[j];
             if (layer) s += layer[j];
             if (eqOn) s = tr.eq.process(s);
-            if (compOn) s = tr.comp.process(s);
+            if (compOn) {
+                s = tr.comp.process(s);
+                minComp = std::min(minComp, tr.comp.reduction());
+            }
             mixL_[i] += s * gl;
             mixR_[i] += s * gr;
             if (send > 0) {  // après volume et panoramique : la réverbération suit le fader
@@ -765,6 +771,9 @@ void LoopEngine::mixTrack(Track &tr, int64_t tau0, int n) {
     tr.gainR = gr;
     if (playing && gl >= 0.98f * volL && gr >= 0.98f * volR) tr.fastStart = false;  // ensuite, lissage normal
     tr.peak = std::max(pk, tr.peak.load(std::memory_order_relaxed) * meterDecay_);
+    // pour l'affichage : la plus forte réduction récente du compresseur, qui s'efface en un tiers de seconde
+    float shown = tr.compGain.load(std::memory_order_relaxed);
+    tr.compGain = std::min(minComp, shown + (1.f - shown) * (1.f - std::exp(-n / (0.3f * sr_))));
 }
 
 void LoopEngine::capture(Track &tr, const float *in, int64_t tau0, int n) {

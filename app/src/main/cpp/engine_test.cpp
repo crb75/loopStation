@@ -1165,6 +1165,37 @@ static void outputMetersFollowEachChannel() {
     CHECK_NEAR(both, r, 1e-6);
 }
 
+static void compressorReportsItsReduction() {
+    const int len = kSr * 2;
+    auto reductionDb = [&](float amp, float threshold, float ratio, bool stopAfter = false) {
+        Rig r;
+        std::vector<float> clip(len);
+        for (int i = 0; i < len; i++) clip[i] = amp * (float) std::sin(2 * M_PI * 440.0 * i / kSr);
+        r.e.importTrack(0, clip.data(), len);
+        r.run(kBlock);
+        r.e.tracks[0].volume = 1;
+        r.e.tracks[0].compThreshold = threshold;
+        r.e.tracks[0].compRatio = ratio;
+        r.e.allStartStop();
+        r.run(len);
+        if (stopAfter) {
+            r.e.allStartStop();
+            r.run(kSr);
+        }
+        CHECK(r.e.tracks[1].compGain.load() == 1.f);  // les autres pistes ne signalent rien
+        return 20.0 * std::log10(r.e.tracks[0].compGain.load());
+    };
+    // 0,2 d'amplitude = -14 dB : 16 dB au-dessus d'un seuil à -30 dB ; à 4:1 il en reste 4, soit 12 dB retirés
+    CHECK_NEAR(reductionDb(0.2f, -30, 4), -12.0, 1.0);
+    CHECK_NEAR(reductionDb(0.2f, -30, 2), -8.0, 1.0);
+    // sous le seuil, ou compresseur inactif : rien de retiré, même si le gain de compensation agit
+    CHECK(reductionDb(0.004f, -30, 4) == 0.0);
+    CHECK(reductionDb(0.2f, 0, 4) == 0.0);
+    CHECK(reductionDb(0.2f, -30, 1) == 0.0);
+    // après l'arrêt de la piste, l'indication s'efface
+    CHECK(reductionDb(0.2f, -30, 4, true) > -0.1);
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -1209,6 +1240,7 @@ int main() {
         {"eqFrequenciesAreAdjustable", eqFrequenciesAreAdjustable},
         {"compressorIsPerTrackAndMatchesExport", compressorIsPerTrackAndMatchesExport},
         {"compressorAttackAndReleaseAreAdjustable", compressorAttackAndReleaseAreAdjustable},
+        {"compressorReportsItsReduction", compressorReportsItsReduction},
         {"limiterHoldsOutputUnderCeiling", limiterHoldsOutputUnderCeiling},
         {"limiterReleaseIsAdjustable", limiterReleaseIsAdjustable},
         {"outputMetersFollowEachChannel", outputMetersFollowEachChannel},
