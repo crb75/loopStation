@@ -15,6 +15,7 @@
 #include <mutex>
 #include <vector>
 
+#include "Compressor.h"
 #include "Eq.h"
 #include "Reverb.h"
 
@@ -55,6 +56,9 @@ struct Track {
     std::atomic<float> eqLowHz{Eq3::kLowHz};  // fréquence de chaque bande
     std::atomic<float> eqMidHz{Eq3::kMidHz};
     std::atomic<float> eqHighHz{Eq3::kHighHz};
+    // Compresseur de la piste, après l'égaliseur : seuil en dB (0 = inactif) et ratio (1 = inactif)
+    std::atomic<float> compThreshold{0.f};
+    std::atomic<float> compRatio{4.f};
     std::atomic<bool> reverse{false};
     std::atomic<float> peak{0.f};
     std::atomic<bool> needsTrim{false};
@@ -68,6 +72,7 @@ struct Track {
     // fil audio uniquement
     float gainL = 0, gainR = 0;
     Eq3 eq;
+    Compressor comp;
     bool fastStart = false;           // la lecture vient de (re)démarrer : montée de volume quasi immédiate
     float pre[kMaxSeam] = {};         // son capté juste avant le début de la boucle, pour le raccord de bouclage
     bool recActive = false;

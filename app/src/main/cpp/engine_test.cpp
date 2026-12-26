@@ -904,6 +904,68 @@ static void eqFrequenciesAreAdjustable() {
     for (float v : live.outL) CHECK(std::isfinite(v) && std::fabs(v) < 0.6f);
 }
 
+static void compressorIsPerTrackAndMatchesExport() {
+    const int len = kSr * 2;
+    auto tone = [&](float amp) {
+        std::vector<float> clip(len);
+        for (int i = 0; i < len; i++) clip[i] = amp * (float) std::sin(2 * M_PI * 440.0 * i / kSr);
+        return clip;
+    };
+    auto play = [&](float amp, float threshold, float ratio, int track = 0) {
+        Rig r;
+        std::vector<float> clip = tone(amp);
+        r.e.importTrack(track, clip.data(), len);
+        r.run(kBlock);
+        r.e.tracks[track].volume = 1;
+        r.e.tracks[0].compThreshold = threshold;
+        r.e.tracks[0].compRatio = ratio;
+        r.e.allStartStop();
+        r.run(len);
+        r.clearOut();
+        r.run(len);
+        return r.outL;
+    };
+    auto level = [&](const std::vector<float> &x) { return rmsOf(x, 0, len); };
+    const float loud = 0.2f, quiet = 0.004f;  // 34 dB d'écart
+    // sans compression (seuil à 0 ou ratio de 1) : le son est strictement inchangé
+    std::vector<float> plain = play(loud, 0, 4);
+    CHECK(play(loud, -30, 1) == plain);
+    CHECK_NEAR(level(plain) / level(play(quiet, 0, 4)), loud / quiet, 0.02 * loud / quiet);
+    // seuil -30 dB, ratio 4 : le son fort dépasse de 16 dB et n'en garde que 4, l'écart tombe à 22 dB
+    double l = level(play(loud, -30, 4)), q = level(play(quiet, -30, 4));
+    double gapDb = 20 * std::log10(l / q);
+    CHECK(gapDb > 20 && gapDb < 24);
+    // le son faible, sous le seuil, remonte du gain de compensation ; le fort reste proche de sa place
+    CHECK(q > 2 * level(play(quiet, 0, 4)));
+    CHECK(l > 0.6 * level(plain) && l < 1.3 * level(plain));
+    // un ratio plus fort resserre davantage
+    double l10 = level(play(loud, -30, 10)), q10 = level(play(quiet, -30, 10));
+    CHECK(20 * std::log10(l10 / q10) < gapDb - 2);
+    // par piste : le compresseur de la piste 1 ne touche pas la piste 2
+    CHECK(play(loud, -30, 4, 1) == plain);
+    // le rendu d'export donne le même niveau qu'à l'écoute
+    std::vector<float> file = tone(loud);
+    loop::renderCompLoop(file.data(), len, kSr, -30, 4);
+    CHECK_NEAR(rmsOf(file, 0, len) / l, 1.0, 0.03);
+    std::vector<float> same = tone(loud);
+    loop::renderCompLoop(same.data(), len, kSr, 0, 4);
+    CHECK(same == tone(loud));
+    // réglages extrêmes ou hors bornes modifiés pendant la lecture : la sortie reste bornée
+    Rig live;
+    std::vector<float> clip = tone(0.5f);
+    live.e.importTrack(0, clip.data(), len);
+    live.run(kBlock);
+    live.e.tracks[0].volume = 1;
+    live.e.allStartStop();
+    live.clearOut();
+    for (int k = 0; k < 40; k++) {
+        live.e.tracks[0].compThreshold = -(float) (k * 7 % 90);
+        live.e.tracks[0].compRatio = 0.5f + k % 25;
+        live.run(2400);
+    }
+    for (float v : live.outL) CHECK(std::isfinite(v) && std::fabs(v) <= 1.f);
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -946,6 +1008,7 @@ int main() {
         {"exportFxMatchesLoopedPlayback", exportFxMatchesLoopedPlayback},
         {"eqIsPerTrackAndMatchesExport", eqIsPerTrackAndMatchesExport},
         {"eqFrequenciesAreAdjustable", eqFrequenciesAreAdjustable},
+        {"compressorIsPerTrackAndMatchesExport", compressorIsPerTrackAndMatchesExport},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {

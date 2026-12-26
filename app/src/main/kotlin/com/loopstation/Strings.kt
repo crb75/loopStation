@@ -135,6 +135,11 @@ interface Strings {
     fun eqHighLabel(db: Int): String
     val eqFlat: String
     fun eqFreqLabel(hz: Int): String
+    val compSection: String
+    val compOff: String
+    fun compThresholdLabel(db: Int): String
+    fun compRatioLabel(ratio: Float): String
+    val compHelp: String
     fun reverbSizeLabel(percent: Int): String
     fun reverbTimeLabel(seconds: Float): String
     val pitchTempoSection: String
@@ -234,7 +239,7 @@ private object Fr : Strings {
             "(FILTRE, DELAY, LO-FI), sur la durée de la piste la plus longue."
     override val exportStems = "Chaque piste séparément"
     override val exportStemsHelp = "Un fichier mono par piste, sur un cycle de la piste, sans volume, panoramique ni effets du mix, " +
-        "pour les remixer ailleurs ; son égaliseur et sa réverbération sont conservés. Les fichiers démarrent tous au même instant."
+        "pour les remixer ailleurs ; son égaliseur, son compresseur et sa réverbération sont conservés. Les fichiers démarrent tous au même instant."
     override val exportWhere = "Les fichiers vont dans Music/LoopStation."
     override fun mixExported(path: String) = "Mix exporté : $path"
     override val nothingToExport = "Rien à exporter"
@@ -275,6 +280,12 @@ private object Fr : Strings {
     override fun eqHighLabel(db: Int) = "Aigus : ${signed(db)} dB"
     override val eqFlat = "À PLAT"
     override fun eqFreqLabel(hz: Int) = "Fréquence : ${hertz(hz)}"
+    override val compSection = "Compresseur — s'entend aussitôt"
+    override val compOff = "COUPER"
+    override fun compThresholdLabel(db: Int) = if (db == 0) "Seuil : 0 dB (inactif)" else "Seuil : $db dB"
+    override fun compRatioLabel(ratio: Float) = "Ratio : ${I18n.fmt("%.1f", ratio)}:1"
+    override val compHelp = "Au-dessus du seuil, le son est tassé selon le ratio ; le niveau est compensé " +
+        "automatiquement, ce qui remonte les passages faibles."
     override fun reverbSizeLabel(percent: Int) = "Taille : $percent %"
     override fun reverbTimeLabel(seconds: Float) = "Durée : ${I18n.fmt("%.1f", seconds)} s"
     override val pitchTempoSection = "Hauteur et tempo — pris en compte avec « Appliquer »"
@@ -364,7 +375,7 @@ private object En : Strings {
         "(FILTER, DELAY, LO-FI), as long as the longest track."
     override val exportStems = "Each track separately"
     override val exportStemsHelp = "One mono file per track, one cycle of the track, without volume, panning or mix effects, " +
-        "to remix elsewhere; its equalizer and reverb are kept. All files start at the same instant."
+        "to remix elsewhere; its equalizer, compressor and reverb are kept. All files start at the same instant."
     override val exportWhere = "Files go to Music/LoopStation."
     override fun mixExported(path: String) = "Mix exported: $path"
     override val nothingToExport = "Nothing to export"
@@ -404,6 +415,12 @@ private object En : Strings {
     override fun eqHighLabel(db: Int) = "High: ${signed(db)} dB"
     override val eqFlat = "FLAT"
     override fun eqFreqLabel(hz: Int) = "Frequency: ${hertz(hz)}"
+    override val compSection = "Compressor — heard immediately"
+    override val compOff = "OFF"
+    override fun compThresholdLabel(db: Int) = if (db == 0) "Threshold: 0 dB (off)" else "Threshold: $db dB"
+    override fun compRatioLabel(ratio: Float) = "Ratio: ${I18n.fmt("%.1f", ratio)}:1"
+    override val compHelp = "Above the threshold, the sound is squeezed by the ratio; the level is made up " +
+        "automatically, which lifts the quiet parts."
     override fun reverbSizeLabel(percent: Int) = "Size: $percent%"
     override fun reverbTimeLabel(seconds: Float) = "Decay: ${I18n.fmt("%.1f", seconds)} s"
     override val pitchTempoSection = "Pitch and tempo — taken into account with “Apply”"

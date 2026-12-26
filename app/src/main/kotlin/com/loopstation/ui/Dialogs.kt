@@ -38,6 +38,8 @@ import com.loopstation.audio.TrackState
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.roundToInt
+import com.loopstation.audio.COMP_MAX_RATIO
+import com.loopstation.audio.COMP_MIN_THRESHOLD_DB
 import com.loopstation.audio.EQ_MAX_DB
 import com.loopstation.audio.EqBand
 
@@ -235,6 +237,24 @@ fun TrackEditDialog(vm: LoopViewModel, track: Track, tick: State<Long>, onClose:
                     { track.eqMid = it }, { track.eqMidHz = it })
                 EqBandControls(S.eqHighLabel(track.eqHigh.roundToInt()), EqBand.HIGH, track.eqHigh, track.eqHighHz,
                     { track.eqHigh = it }, { track.eqHighHz = it })
+
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(S.compSection, fontSize = 12.sp, color = TextDim, modifier = Modifier.weight(1f))
+                    Chip(S.compOff, false, enabled = track.compActive) { track.compThreshold = 0f }
+                }
+                val threshold = track.compThreshold.roundToInt()
+                Text(S.compThresholdLabel(threshold), color = TextHi)
+                Slider(
+                    value = threshold.toFloat(), valueRange = COMP_MIN_THRESHOLD_DB..0f, steps = 39,
+                    onValueChange = { track.compThreshold = it.roundToInt().toFloat() },
+                )
+                val ratio = track.compRatio
+                Text(S.compRatioLabel(ratio), color = TextHi)
+                Slider(
+                    value = ratio, valueRange = 1f..COMP_MAX_RATIO, steps = 17,
+                    onValueChange = { track.compRatio = (it * 2).roundToInt() / 2f },
+                )
+                Text(S.compHelp, fontSize = 12.sp)
 
                 Text(S.pitchTempoSection, fontSize = 12.sp, color = TextDim, modifier = Modifier.padding(top = 8.dp))
                 Text(S.pitchLabel(pitch), fontWeight = FontWeight.SemiBold, color = if (editable) TextHi else TextDim)

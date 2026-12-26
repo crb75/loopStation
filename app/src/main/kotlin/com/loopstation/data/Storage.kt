@@ -46,6 +46,7 @@ class Storage(private val context: Context) {
                     .put("volume", d.volume.toDouble()).put("reverse", d.reverse).put("pan", d.pan.toDouble()).put("reverb", d.reverb.toDouble())
                     .put("eqLow", d.eqLow.toDouble()).put("eqMid", d.eqMid.toDouble()).put("eqHigh", d.eqHigh.toDouble())
                     .put("eqLowHz", d.eqLowHz.toDouble()).put("eqMidHz", d.eqMidHz.toDouble()).put("eqHighHz", d.eqHighHz.toDouble())
+                    .put("compThreshold", d.compThreshold.toDouble()).put("compRatio", d.compRatio.toDouble())
             )
         }
         val meta = JSONObject()
@@ -84,6 +85,7 @@ class Storage(private val context: Context) {
                         o.optDouble("eqHigh", 0.0).toFloat(),
                         o.optDouble("eqLowHz", 200.0).toFloat(), o.optDouble("eqMidHz", 1000.0).toFloat(),
                         o.optDouble("eqHighHz", 4000.0).toFloat(),
+                        o.optDouble("compThreshold", 0.0).toFloat(), o.optDouble("compRatio", 4.0).toFloat(),
                     )
                 )
             }

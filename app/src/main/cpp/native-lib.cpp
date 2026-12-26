@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "LoopEngine.h"
+#include "Compressor.h"
 #include "Eq.h"
 #include "Reverb.h"
 #include "Tempo.h"
@@ -152,6 +153,7 @@ enum Param {
     REVERB_SIZE, REVERB_SECONDS,
     T_STATE = 100, T_LEN, T_ORIGIN, T_VOLUME, T_PAN, T_REVERSE, T_PEAK, T_HAS_LAYER, T_LAYER_ON, T_PITCH, T_TEMPO, T_REVERB,
     T_EQ_LOW, T_EQ_MID, T_EQ_HIGH, T_EQ_LOW_HZ, T_EQ_MID_HZ, T_EQ_HIGH_HZ,
+    T_COMP_THRESHOLD, T_COMP_RATIO,
 };
 enum Command {
     MAIN = 0, STOP, CLEAR, UNDO_REDO, TOGGLE_REVERSE, ALL_START_STOP, CLEAR_ALL, CALIBRATE, RESET_CAL, MAINTENANCE,
@@ -191,6 +193,8 @@ Java_com_loopstation_audio_NativeBridge_get(JNIEnv *, jobject, jlong h, jint id,
             case T_EQ_LOW_HZ: return t.eqLowHz.load();
             case T_EQ_MID_HZ: return t.eqMidHz.load();
             case T_EQ_HIGH_HZ: return t.eqHighHz.load();
+            case T_COMP_THRESHOLD: return t.compThreshold.load();
+            case T_COMP_RATIO: return t.compRatio.load();
             default: return 0;
         }
     }
@@ -241,6 +245,8 @@ Java_com_loopstation_audio_NativeBridge_set(JNIEnv *, jobject, jlong h, jint id,
         } else if (id == T_EQ_LOW_HZ) t.eqLowHz = std::clamp((float) v, loop::Eq3::kLowMinHz, loop::Eq3::kLowMaxHz);
         else if (id == T_EQ_MID_HZ) t.eqMidHz = std::clamp((float) v, loop::Eq3::kMidMinHz, loop::Eq3::kMidMaxHz);
         else if (id == T_EQ_HIGH_HZ) t.eqHighHz = std::clamp((float) v, loop::Eq3::kHighMinHz, loop::Eq3::kHighMaxHz);
+        else if (id == T_COMP_THRESHOLD) t.compThreshold = std::clamp((float) v, loop::Compressor::kMinThresholdDb, 0.f);
+        else if (id == T_COMP_RATIO) t.compRatio = std::clamp((float) v, 1.f, loop::Compressor::kMaxRatio);
         return;
     }
     bool on = v != 0;
@@ -363,6 +369,18 @@ Java_com_loopstation_audio_NativeBridge_reverbLoop(JNIEnv *env, jobject, jfloatA
         in[2 * i + 1] += orr[i];
     }
     env->SetFloatArrayRegion(mix, 0, len, in.data());
+}
+
+/** Pour les exports : compresse en place data (mono), rendu comme si le son tournait en boucle. */
+JNIEXPORT void JNICALL
+Java_com_loopstation_audio_NativeBridge_compLoop(JNIEnv *env, jobject, jfloatArray data, jint sampleRate,
+                                                 jfloat thresholdDb, jfloat ratio) {
+    if (!data) return;
+    jsize len = env->GetArrayLength(data);
+    jfloat *p = env->GetFloatArrayElements(data, nullptr);
+    if (!p) return;
+    loop::renderCompLoop(p, len, sampleRate, thresholdDb, ratio);
+    env->ReleaseFloatArrayElements(data, p, 0);
 }
 
 /** Pour les exports : égalise en place data (mono), rendu comme si le son tournait en boucle. */

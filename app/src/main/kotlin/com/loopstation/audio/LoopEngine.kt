@@ -31,6 +31,7 @@ internal object NativeBridge {
     external fun transformTrack(h: Long, track: Int, semitones: Float, tempoPercent: Float): Int
     external fun detectTempo(data: FloatArray, sampleRate: Int): Float
     external fun fxLoop(h: Long, mix: FloatArray)
+    external fun compLoop(data: FloatArray, sampleRate: Int, thresholdDb: Float, ratio: Float)
     external fun eqLoop(
         data: FloatArray, sampleRate: Int, low: Float, mid: Float, high: Float, lowHz: Float, midHz: Float, highHz: Float,
     )
@@ -87,6 +88,8 @@ internal object NativeBridge {
     const val T_EQ_LOW_HZ = 115
     const val T_EQ_MID_HZ = 116
     const val T_EQ_HIGH_HZ = 117
+    const val T_COMP_THRESHOLD = 118
+    const val T_COMP_RATIO = 119
 
     const val CMD_MAIN = 0
     const val CMD_STOP = 1
@@ -141,6 +144,14 @@ class Track internal constructor(private val h: Long, val index: Int) {
     var eqHighHz: Float
         get() = g(NativeBridge.T_EQ_HIGH_HZ).toFloat()
         set(v) = NativeBridge.set(h, NativeBridge.T_EQ_HIGH_HZ, index, v.toDouble())
+    /** Compresseur de la piste : seuil en dB, de [COMP_MIN_THRESHOLD_DB] à 0 (inactif), et ratio de 1 (inactif) à [COMP_MAX_RATIO]. */
+    var compThreshold: Float
+        get() = g(NativeBridge.T_COMP_THRESHOLD).toFloat()
+        set(v) = NativeBridge.set(h, NativeBridge.T_COMP_THRESHOLD, index, v.toDouble())
+    var compRatio: Float
+        get() = g(NativeBridge.T_COMP_RATIO).toFloat()
+        set(v) = NativeBridge.set(h, NativeBridge.T_COMP_RATIO, index, v.toDouble())
+    val compActive: Boolean get() = compThreshold < 0f && compRatio > 1f
     /** Vrai si les fréquences sont celles d'origine. */
     val eqDefaultFreqs: Boolean
         get() = eqLowHz == EqBand.LOW.defaultHz && eqMidHz == EqBand.MID.defaultHz && eqHighHz == EqBand.HIGH.defaultHz
@@ -159,8 +170,12 @@ class TrackData(
     val buf: FloatArray, val len: Int, val originT: Long, val volume: Float, val reverse: Boolean, val pan: Float = 0f,
     val reverb: Float = 0f, val eqLow: Float = 0f, val eqMid: Float = 0f, val eqHigh: Float = 0f,
     val eqLowHz: Float = EqBand.LOW.defaultHz, val eqMidHz: Float = EqBand.MID.defaultHz,
-    val eqHighHz: Float = EqBand.HIGH.defaultHz,
+    val eqHighHz: Float = EqBand.HIGH.defaultHz, val compThreshold: Float = 0f, val compRatio: Float = COMP_DEFAULT_RATIO,
 )
+
+const val COMP_MIN_THRESHOLD_DB = -40f
+const val COMP_MAX_RATIO = 10f
+const val COMP_DEFAULT_RATIO = 4f
 
 /** Bandes de l'égaliseur : fréquence par défaut et bornes de réglage, en Hz (mêmes valeurs que Eq.h). */
 enum class EqBand(val defaultHz: Float, val minHz: Float, val maxHz: Float) {
@@ -258,7 +273,8 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
 
     /** Photo des pistes non vides (overdub actif fusionné) pour sauvegarde. */
     fun snapshotTracks(): List<TrackData?> = tracks.map { tr ->
-        NativeBridge.trackData(handle, tr.index)?.let { TrackData(it, it.size, tr.originT, tr.volume, tr.reverse, tr.pan, tr.reverb, tr.eqLow, tr.eqMid, tr.eqHigh, tr.eqLowHz, tr.eqMidHz, tr.eqHighHz)
+        NativeBridge.trackData(handle, tr.index)?.let { TrackData(it, it.size, tr.originT, tr.volume, tr.reverse, tr.pan, tr.reverb, tr.eqLow, tr.eqMid, tr.eqHigh, tr.eqLowHz, tr.eqMidHz, tr.eqHighHz,
+                tr.compThreshold, tr.compRatio)
         }
     }
 
@@ -272,6 +288,8 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
                 tracks[i].eqLowHz = d.eqLowHz
                 tracks[i].eqMidHz = d.eqMidHz
                 tracks[i].eqHighHz = d.eqHighHz
+                tracks[i].compThreshold = d.compThreshold
+                tracks[i].compRatio = d.compRatio
             }
         }
         NativeBridge.loadCommit(handle, measureLen, loopLen, bpm, beats)
@@ -307,7 +325,7 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
 
     /**
      * Un cycle de la piste dans l'ordre où on l'entend à partir du début du transport (lecture
-     * inversée comprise), passé par son égaliseur.
+     * inversée comprise), passé par son égaliseur puis son compresseur.
      */
     private fun cycle(d: TrackData): FloatArray {
         var idx = Math.floorMod(-d.originT, d.len.toLong()).toInt()
@@ -319,6 +337,7 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
         if (d.eqLow != 0f || d.eqMid != 0f || d.eqHigh != 0f) {
             NativeBridge.eqLoop(out, sampleRate, d.eqLow, d.eqMid, d.eqHigh, d.eqLowHz, d.eqMidHz, d.eqHighHz)
         }
+        if (d.compThreshold < 0f && d.compRatio > 1f) NativeBridge.compLoop(out, sampleRate, d.compThreshold, d.compRatio)
         return out
     }
 
@@ -364,7 +383,7 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
 
     /**
      * Un cycle de chaque piste non vide, en mono, pour un export en fichiers séparés : (index de piste, son).
-     * Chaque piste est telle qu'on l'entend seule (overdubs, lecture inversée et égaliseur compris) mais sans son
+     * Chaque piste est telle qu'on l'entend seule (overdubs, lecture inversée, égaliseur et compresseur compris) mais sans son
      * volume ni son panoramique, pour être remixée ailleurs. Toutes commencent au même instant du
      * transport : mises en boucle côte à côte, elles restent en phase.
      * Une piste qui a de la réverbération la garde, ramenée en mono et dosée comme à l'écoute
