@@ -34,7 +34,7 @@ internal object NativeBridge {
     external fun limiterLoop(mix: FloatArray, sampleRate: Int, ceilingDb: Float, releaseMs: Float)
     external fun compLoop(
         data: FloatArray, sampleRate: Int, thresholdDb: Float, ratio: Float, attackMs: Float, releaseMs: Float,
-        makeupDb: Float,
+        makeupDb: Float, kneeDb: Float,
     )
     external fun eqLoop(
         data: FloatArray, sampleRate: Int, low: Float, mid: Float, high: Float, lowHz: Float, midHz: Float, highHz: Float,
@@ -104,6 +104,7 @@ internal object NativeBridge {
     const val T_COMP_RELEASE = 121
     const val T_COMP_GAIN = 122
     const val T_COMP_MAKEUP = 123
+    const val T_COMP_KNEE = 124
 
     const val CMD_MAIN = 0
     const val CMD_STOP = 1
@@ -170,8 +171,12 @@ class Track internal constructor(private val h: Long, val index: Int) {
     var compMakeup: Float
         get() = g(NativeBridge.T_COMP_MAKEUP).toFloat()
         set(v) = NativeBridge.set(h, NativeBridge.T_COMP_MAKEUP, index, v.toDouble())
+    /** Largeur du genou du compresseur, en dB : 0 (cassure nette au seuil) à [COMP_MAX_KNEE_DB]. */
+    var compKnee: Float
+        get() = g(NativeBridge.T_COMP_KNEE).toFloat()
+        set(v) = NativeBridge.set(h, NativeBridge.T_COMP_KNEE, index, v.toDouble())
     /** Gain de compensation appliqué en mode automatique : la moitié de la réduction maximale (même calcul que Compressor.cpp). */
-    val compAutoMakeupDb: Float get() = -compThreshold * (1f - 1f / compRatio.coerceAtLeast(1f)) * 0.5f
+    val compAutoMakeupDb: Float get() = kotlin.math.abs(compThreshold) * (1f - 1f / compRatio.coerceAtLeast(1f)) * 0.5f
     /** Réduction que le compresseur vient d'appliquer, en dB, hors compensation (0 = rien, négatif = il agit). */
     val compReductionDb: Float get() = 20f * kotlin.math.log10(g(NativeBridge.T_COMP_GAIN).toFloat().coerceIn(1e-4f, 1f))
     /** Temps de réaction du compresseur, en millisecondes (voir [CompTime]). */
@@ -201,8 +206,10 @@ class TrackData(
     val eqLowHz: Float = EqBand.LOW.defaultHz, val eqMidHz: Float = EqBand.MID.defaultHz,
     val eqHighHz: Float = EqBand.HIGH.defaultHz, val compThreshold: Float = 0f, val compRatio: Float = COMP_DEFAULT_RATIO,
     val compAttack: Float = CompTime.ATTACK.defaultMs, val compRelease: Float = CompTime.RELEASE.defaultMs,
-    val compMakeup: Float = COMP_AUTO_MAKEUP,
+    val compMakeup: Float = COMP_AUTO_MAKEUP, val compKnee: Float = 0f,
 )
+
+const val COMP_MAX_KNEE_DB = 24f
 
 const val COMP_AUTO_MAKEUP = -1f
 const val COMP_MAX_MAKEUP_DB = 24f
@@ -323,7 +330,8 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
     /** Photo des pistes non vides (overdub actif fusionné) pour sauvegarde. */
     fun snapshotTracks(): List<TrackData?> = tracks.map { tr ->
         NativeBridge.trackData(handle, tr.index)?.let { TrackData(it, it.size, tr.originT, tr.volume, tr.reverse, tr.pan, tr.reverb, tr.eqLow, tr.eqMid, tr.eqHigh, tr.eqLowHz, tr.eqMidHz, tr.eqHighHz,
-                tr.compThreshold, tr.compRatio, tr.compAttack, tr.compRelease, tr.compMakeup)
+                tr.compThreshold, tr.compRatio, tr.compAttack, tr.compRelease, tr.compMakeup,
+                tr.compKnee)
         }
     }
 
@@ -342,6 +350,7 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
                 tracks[i].compAttack = d.compAttack
                 tracks[i].compRelease = d.compRelease
                 tracks[i].compMakeup = d.compMakeup
+                tracks[i].compKnee = d.compKnee
             }
         }
         NativeBridge.loadCommit(handle, measureLen, loopLen, bpm, beats)
@@ -390,7 +399,7 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
             NativeBridge.eqLoop(out, sampleRate, d.eqLow, d.eqMid, d.eqHigh, d.eqLowHz, d.eqMidHz, d.eqHighHz)
         }
         if (d.compThreshold < 0f && d.compRatio > 1f) {
-            NativeBridge.compLoop(out, sampleRate, d.compThreshold, d.compRatio, d.compAttack, d.compRelease, d.compMakeup)
+            NativeBridge.compLoop(out, sampleRate, d.compThreshold, d.compRatio, d.compAttack, d.compRelease, d.compMakeup, d.compKnee)
         }
         return out
     }

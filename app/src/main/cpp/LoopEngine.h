@@ -63,6 +63,7 @@ struct Track {
     std::atomic<float> compAttack{Compressor::kAttackMs};    // millisecondes
     std::atomic<float> compRelease{Compressor::kReleaseMs};
     std::atomic<float> compMakeup{Compressor::kAutoMakeup};  // dB ; négatif = automatique
+    std::atomic<float> compKnee{0.f};  // largeur du genou en dB ; 0 = cassure nette
     std::atomic<float> compGain{1.f};  // plus petit gain de compression récent, pour l'affichage (1 = rien de retiré)
     std::atomic<bool> reverse{false};
     std::atomic<float> peak{0.f};

@@ -153,7 +153,7 @@ enum Param {
     REVERB_SIZE, REVERB_SECONDS, LIMITER_ON, LIMITER_CEILING, LIMITER_GAIN, LIMITER_RELEASE, OUTPUT_PEAK_L, OUTPUT_PEAK_R,
     T_STATE = 100, T_LEN, T_ORIGIN, T_VOLUME, T_PAN, T_REVERSE, T_PEAK, T_HAS_LAYER, T_LAYER_ON, T_PITCH, T_TEMPO, T_REVERB,
     T_EQ_LOW, T_EQ_MID, T_EQ_HIGH, T_EQ_LOW_HZ, T_EQ_MID_HZ, T_EQ_HIGH_HZ,
-    T_COMP_THRESHOLD, T_COMP_RATIO, T_COMP_ATTACK, T_COMP_RELEASE, T_COMP_GAIN, T_COMP_MAKEUP,
+    T_COMP_THRESHOLD, T_COMP_RATIO, T_COMP_ATTACK, T_COMP_RELEASE, T_COMP_GAIN, T_COMP_MAKEUP, T_COMP_KNEE,
 };
 enum Command {
     MAIN = 0, STOP, CLEAR, UNDO_REDO, TOGGLE_REVERSE, ALL_START_STOP, CLEAR_ALL, CALIBRATE, RESET_CAL, MAINTENANCE,
@@ -199,6 +199,7 @@ Java_com_loopstation_audio_NativeBridge_get(JNIEnv *, jobject, jlong h, jint id,
             case T_COMP_RELEASE: return t.compRelease.load();
             case T_COMP_GAIN: return t.compGain.load();
             case T_COMP_MAKEUP: return t.compMakeup.load();
+            case T_COMP_KNEE: return t.compKnee.load();
             default: return 0;
         }
     }
@@ -257,6 +258,7 @@ Java_com_loopstation_audio_NativeBridge_set(JNIEnv *, jobject, jlong h, jint id,
         else if (id == T_EQ_HIGH_HZ) t.eqHighHz = std::clamp((float) v, loop::Eq3::kHighMinHz, loop::Eq3::kHighMaxHz);
         else if (id == T_COMP_THRESHOLD) t.compThreshold = std::clamp((float) v, loop::Compressor::kMinThresholdDb, 0.f);
         else if (id == T_COMP_RATIO) t.compRatio = std::clamp((float) v, 1.f, loop::Compressor::kMaxRatio);
+        else if (id == T_COMP_KNEE) t.compKnee = std::clamp((float) v, 0.f, loop::Compressor::kMaxKneeDb);
         else if (id == T_COMP_MAKEUP) {
             t.compMakeup = v < 0 ? loop::Compressor::kAutoMakeup : std::min((float) v, loop::Compressor::kMaxMakeupDb);
         } else if (id == T_COMP_ATTACK) {
@@ -409,12 +411,12 @@ Java_com_loopstation_audio_NativeBridge_limiterLoop(JNIEnv *env, jobject, jfloat
 JNIEXPORT void JNICALL
 Java_com_loopstation_audio_NativeBridge_compLoop(JNIEnv *env, jobject, jfloatArray data, jint sampleRate,
                                                  jfloat thresholdDb, jfloat ratio, jfloat attackMs,
-                                                 jfloat releaseMs, jfloat makeupDb) {
+                                                 jfloat releaseMs, jfloat makeupDb, jfloat kneeDb) {
     if (!data) return;
     jsize len = env->GetArrayLength(data);
     jfloat *p = env->GetFloatArrayElements(data, nullptr);
     if (!p) return;
-    loop::renderCompLoop(p, len, sampleRate, thresholdDb, ratio, attackMs, releaseMs, makeupDb);
+    loop::renderCompLoop(p, len, sampleRate, thresholdDb, ratio, attackMs, releaseMs, makeupDb, kneeDb);
     env->ReleaseFloatArrayElements(data, p, 0);
 }
 

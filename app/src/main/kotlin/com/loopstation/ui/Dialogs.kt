@@ -41,6 +41,7 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 import com.loopstation.audio.COMP_AUTO_MAKEUP
 import com.loopstation.audio.COMP_MAX_MAKEUP_DB
+import com.loopstation.audio.COMP_MAX_KNEE_DB
 import com.loopstation.audio.COMP_MAX_RATIO
 import com.loopstation.audio.COMP_MIN_THRESHOLD_DB
 import com.loopstation.audio.CompTime
@@ -295,6 +296,12 @@ fun TrackEditDialog(vm: LoopViewModel, track: Track, tick: State<Long>, onClose:
                 CompTimeSlider(S.compReleaseLabel(track.compRelease.roundToInt()), CompTime.RELEASE, track.compRelease) {
                     track.compRelease = it
                 }
+                val knee = track.compKnee.roundToInt()
+                Text(S.compKneeLabel(knee), color = TextHi)
+                Slider(
+                    value = knee.toFloat(), valueRange = 0f..COMP_MAX_KNEE_DB, steps = 23,
+                    onValueChange = { track.compKnee = it.roundToInt().toFloat() },
+                )
                 // gain de compensation : automatique tant qu'on n'a pas touché au curseur ; AUTO y revient
                 val autoMakeup = track.compMakeup < 0f
                 val makeup = if (autoMakeup) track.compAutoMakeupDb else track.compMakeup

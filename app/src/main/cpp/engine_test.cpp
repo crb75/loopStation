@@ -1248,6 +1248,68 @@ static void compressorMakeupIsAdjustable() {
     CHECK_NEAR(20.0 * std::log10(r.e.tracks[0].compGain.load()), -12.0, 1.0);
 }
 
+static void compressorKneeIsAdjustable() {
+    const int len = kSr * 2;
+    auto tone = [&](double db) {
+        std::vector<float> clip(len);
+        float amp = (float) std::pow(10.0, db / 20.0);
+        for (int i = 0; i < len; i++) clip[i] = amp * (float) std::sin(2 * M_PI * 1000.0 * i / kSr);
+        return clip;
+    };
+    // réduction affichée pour un son de niveau levelDb, seuil -30 dB, ratio 4:1, relâchement long (mesure stable)
+    auto reductionDb = [&](double levelDb, float knee) {
+        Rig r;
+        std::vector<float> clip = tone(levelDb);
+        r.e.importTrack(0, clip.data(), len);
+        r.run(kBlock);
+        loop::Track &t = r.e.tracks[0];
+        t.volume = 1;
+        t.compThreshold = -30;
+        t.compRatio = 4;
+        t.compRelease = 1000;
+        t.compKnee = knee;
+        r.e.allStartStop();
+        r.run(len);
+        return 20.0 * std::log10(t.compGain.load());
+    };
+    // genou nul : rien sous le seuil, pleine pente au-dessus
+    CHECK(reductionDb(-33, 0) == 0.0);
+    CHECK_NEAR(reductionDb(-24, 0), -4.5, 0.3);
+    // genou de 12 dB : la compression commence 6 dB sous le seuil…
+    CHECK(reductionDb(-37, 12) == 0.0);
+    CHECK_NEAR(reductionDb(-33, 12), -0.75 * 3 * 3 / 24, 0.15);
+    // … vaut un huitième du genou, pondéré par la pente, au seuil…
+    CHECK_NEAR(reductionDb(-30, 12), -0.75 * 12 / 8, 0.2);
+    // … est plus douce qu'avec une cassure nette juste au-dessus…
+    CHECK(reductionDb(-27, 12) < reductionDb(-27, 0) - 0.2);
+    CHECK_NEAR(reductionDb(-27, 12), -0.75 * 9 * 9 / 24, 0.3);
+    // … et rejoint la pente pleine au bout du genou, puis ne change plus rien
+    CHECK_NEAR(reductionDb(-24, 12), -4.5, 0.3);
+    CHECK_NEAR(reductionDb(-14, 12), reductionDb(-14, 0), 0.05);
+    // hors bornes : ramené dans les limites
+    CHECK_NEAR(reductionDb(-30, 500), -0.75 * 24 / 8, 0.3);
+    CHECK(reductionDb(-33, -5) == 0.0);
+    // le rendu d'export suit le même genou
+    Rig r;
+    std::vector<float> clip = tone(-30);
+    r.e.importTrack(0, clip.data(), len);
+    r.run(kBlock);
+    loop::Track &t = r.e.tracks[0];
+    t.volume = 1;
+    t.compThreshold = -30;
+    t.compRatio = 4;
+    t.compMakeup = 0;
+    t.compKnee = 12;
+    r.e.allStartStop();
+    r.run(len);
+    r.clearOut();
+    r.run(len);
+    std::vector<float> file = tone(-30);
+    loop::renderCompLoop(file.data(), len, kSr, -30, 4, 5, 120, 0, 12);
+    CHECK_NEAR(rmsOf(file, 0, len) / rmsOf(r.outL, 0, len), 1.0, 0.02);
+    CHECK(rmsOf(file, 0, len) < 0.95 * rmsOf(clip, 0, len));
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -1294,6 +1356,7 @@ int main() {
         {"compressorAttackAndReleaseAreAdjustable", compressorAttackAndReleaseAreAdjustable},
         {"compressorReportsItsReduction", compressorReportsItsReduction},
         {"compressorMakeupIsAdjustable", compressorMakeupIsAdjustable},
+        {"compressorKneeIsAdjustable", compressorKneeIsAdjustable},
         {"limiterHoldsOutputUnderCeiling", limiterHoldsOutputUnderCeiling},
         {"limiterReleaseIsAdjustable", limiterReleaseIsAdjustable},
         {"outputMetersFollowEachChannel", outputMetersFollowEachChannel},
