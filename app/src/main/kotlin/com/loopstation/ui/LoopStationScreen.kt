@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -168,26 +169,28 @@ private fun TopBar(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Column(Modifier.weight(1f)) {
-            Text("LOOP STATION", color = TextHi, fontSize = 16.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+            // sur une seule ligne : la place gagnée sert aux vumètres, sans raccourcir les faders
+            Text(
+                "LOOP STATION", color = TextHi, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp,
+                maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 3.dp),
+            )
             tick.value
             val err = vm.io.error
             if (err != null) {
                 Text(S.audioError(err), color = Red, fontSize = 10.sp, maxLines = 1)
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("IN", color = TextDim, fontSize = 9.sp, modifier = Modifier.width(22.dp))
-                    LevelBar(vm.engine.inputPeak, Modifier.width(58.dp))
-                }
+                // Trois lignes serrées, pour ne pas prendre de hauteur aux faders : entrée, sortie (après
+                // limiteur) et réduction du limiteur, dont la barre et la valeur n'apparaissent que lorsqu'il agit.
+                MeterRow("IN", TextDim) { LevelBar(vm.engine.inputPeak, Modifier.width(58.dp)) }
+                MeterRow("OUT", TextDim) { LevelBar(vm.engine.outputPeak, Modifier.width(58.dp)) }
                 if (vm.engine.limiterOn) {
-                    // réduction du limiteur de sortie : la barre et la valeur n'apparaissent que lorsqu'il agit
                     val reduction = vm.engine.limiterReductionDb
                     val acting = reduction <= -0.1f
-                    Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("LIM", color = if (acting) Amber else TextDim, fontSize = 9.sp, modifier = Modifier.width(22.dp))
+                    MeterRow("LIM", if (acting) Amber else TextDim) {
                         ReductionBar(reduction, Modifier.width(58.dp))
                         if (acting) {
                             Text(
-                                " " + I18n.fmt("%.1f", reduction), color = Amber, fontSize = 9.sp,
+                                " " + I18n.fmt("%.1f", reduction), color = Amber, fontSize = 8.sp, lineHeight = 9.sp,
                                 fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false,
                             )
                         }
@@ -198,6 +201,15 @@ private fun TopBar(
         Chip(S.memories, false, onClick = onMemories)
         Chip(if (vm.busy) "…" else S.exportWav, false, enabled = !vm.busy, onClick = onExport)
         Chip(S.settings, false, onClick = onSettings)
+    }
+}
+
+/** Une ligne de vumètre de la barre du haut : libellé à largeur fixe, puis la barre. */
+@Composable
+private fun MeterRow(label: String, color: Color, content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.height(11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = color, fontSize = 8.sp, lineHeight = 9.sp, maxLines = 1, modifier = Modifier.width(22.dp))
+        content()
     }
 }
 

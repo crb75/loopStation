@@ -609,7 +609,9 @@ void LoopEngine::processChunk(const float *in, float *out, int n) {
 
     float inPk = 0;
     for (int i = 0; i < n; i++) inPk = std::max(inPk, std::fabs(in[i]));
-    inputPeak = std::max(inPk, inputPeak.load(std::memory_order_relaxed) * 0.9f);
+    // les vumètres retombent en 150 ms environ, quelle que soit la taille des blocs audio
+    float meterDecay = std::exp(-n / (0.15f * sr_));
+    inputPeak = std::max(inPk, inputPeak.load(std::memory_order_relaxed) * meterDecay);
 
     int64_t nowV = now.load(std::memory_order_relaxed);
     for (int i = 0; i < n; i++) ring_[(nowV + i) & (kRing - 1)] = in[i];
@@ -685,7 +687,7 @@ void LoopEngine::processChunk(const float *in, float *out, int n) {
         out[2 * i + 1] = r;
         outPk = std::max(outPk, std::max(std::fabs(l), std::fabs(r)));
     }
-    outputPeak = std::max(outPk, outputPeak.load(std::memory_order_relaxed) * 0.9f);
+    outputPeak = std::max(outPk, outputPeak.load(std::memory_order_relaxed) * meterDecay);
     // pour l'affichage : la plus forte réduction récente, qui s'efface peu à peu
     float shown = limiterGain.load(std::memory_order_relaxed);
     // (en un tiers de seconde environ, quelle que soit la taille des blocs, pour rester lisible à l'écran)
