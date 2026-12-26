@@ -759,6 +759,90 @@ static void exportFxMatchesLoopedPlayback() {
     CHECK(ratio > 0.5 && ratio < 2.0);
 }
 
+static void eqIsPerTrackAndMatchesExport() {
+    const int len = kSr * 2;
+    auto tone = [&](double hz) {
+        std::vector<float> clip(len);
+        for (int i = 0; i < len; i++) clip[i] = 0.05f * (float) std::sin(2 * M_PI * hz * i / kSr);
+        return clip;
+    };
+    // niveau joué par une piste contenant une note de fréquence hz, avec les gains donnés
+    auto level = [&](double hz, float low, float mid, float high, std::vector<float> *out = nullptr) {
+        Rig r;
+        std::vector<float> clip = tone(hz);
+        r.e.importTrack(0, clip.data(), len);
+        r.run(kBlock);
+        r.e.tracks[0].volume = 1;
+        r.e.tracks[0].eqLow = low;
+        r.e.tracks[0].eqMid = mid;
+        r.e.tracks[0].eqHigh = high;
+        r.e.allStartStop();
+        r.run(len);
+        r.clearOut();
+        r.run(len);
+        if (out) *out = r.outL;
+        return rmsOf(r.outL, 0, len);
+    };
+    double db12 = std::pow(10.0, 12 / 20.0);
+    for (double hz : {60.0, 1000.0, 10000.0}) {
+        double flat = level(hz, 0, 0, 0);
+        CHECK(flat > 0.02);
+        // chaque bande agit sur sa zone, de la valeur demandée…
+        float low = hz < 100 ? 12.f : 0.f, mid = hz == 1000 ? 12.f : 0.f, high = hz > 5000 ? 12.f : 0.f;
+        CHECK_NEAR(level(hz, low, mid, high) / flat, db12, 0.12 * db12);
+        CHECK_NEAR(level(hz, -low, -mid, -high) / flat, 1 / db12, 0.12 / db12);
+        // … et laisse les autres presque intactes
+        CHECK_NEAR(level(hz, 12 - low, 0, 12 - high) / flat, 1.0, hz == 1000 ? 0.25 : 0.1);
+    }
+    // à plat : le son est strictement celui d'une piste sans égaliseur
+    std::vector<float> a, b;
+    level(440, 0, 0, 0, &a);
+    Rig plain;
+    std::vector<float> clip = tone(440);
+    plain.e.importTrack(0, clip.data(), len);
+    plain.run(kBlock);
+    plain.e.tracks[0].volume = 1;
+    plain.e.allStartStop();
+    plain.run(len);
+    plain.clearOut();
+    plain.run(len);
+    CHECK(a == plain.outL);
+    // par piste : l'égaliseur de la piste 1 ne touche pas la piste 2
+    Rig two;
+    two.e.importTrack(1, clip.data(), len);
+    two.run(kBlock);
+    two.e.tracks[0].eqMid = 12;
+    two.e.tracks[1].volume = 1;
+    two.e.allStartStop();
+    two.run(len);
+    two.clearOut();
+    two.run(len);
+    CHECK(two.outL == plain.outL);
+    // le rendu d'export donne le même niveau qu'à l'écoute
+    std::vector<float> live;
+    double liveLevel = level(300, 9, -6, 3, &live);
+    std::vector<float> file = tone(300);
+    loop::renderEqLoop(file.data(), len, kSr, 9, -6, 3);
+    CHECK_NEAR(rmsOf(file, 0, len) / liveLevel, 1.0, 0.03);
+    std::vector<float> same = tone(300);
+    loop::renderEqLoop(same.data(), len, kSr, 0, 0, 0);
+    CHECK(same == tone(300));
+    // réglages extrêmes modifiés pendant la lecture : la sortie reste bornée
+    Rig live2;
+    live2.e.importTrack(0, clip.data(), len);
+    live2.run(kBlock);
+    live2.e.tracks[0].volume = 1;
+    live2.e.allStartStop();
+    live2.clearOut();
+    for (int k = 0; k < 40; k++) {
+        live2.e.tracks[0].eqLow = (k % 3 - 1) * 12.f;
+        live2.e.tracks[0].eqMid = (k % 5 - 2) * 6.f;
+        live2.e.tracks[0].eqHigh = (k % 2) * 24.f - 12.f;
+        live2.run(2400);
+    }
+    for (float v : live2.outL) CHECK(std::fabs(v) < 0.5f);
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -799,6 +883,7 @@ int main() {
         {"reverbSizeAndDurationAreAdjustable", reverbSizeAndDurationAreAdjustable},
         {"exportReverbMatchesLoopedPlayback", exportReverbMatchesLoopedPlayback},
         {"exportFxMatchesLoopedPlayback", exportFxMatchesLoopedPlayback},
+        {"eqIsPerTrackAndMatchesExport", eqIsPerTrackAndMatchesExport},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {

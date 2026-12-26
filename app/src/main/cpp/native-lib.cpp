@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "LoopEngine.h"
+#include "Eq.h"
 #include "Reverb.h"
 #include "Tempo.h"
 
@@ -150,6 +151,7 @@ enum Param {
     FILTER_ON, FILTER_AMT, DELAY_ON, DELAY_AMT, LOFI_ON, LOFI_AMT, NEEDS_RESTART, PREVIEW_POS,
     REVERB_SIZE, REVERB_SECONDS,
     T_STATE = 100, T_LEN, T_ORIGIN, T_VOLUME, T_PAN, T_REVERSE, T_PEAK, T_HAS_LAYER, T_LAYER_ON, T_PITCH, T_TEMPO, T_REVERB,
+    T_EQ_LOW, T_EQ_MID, T_EQ_HIGH,
 };
 enum Command {
     MAIN = 0, STOP, CLEAR, UNDO_REDO, TOGGLE_REVERSE, ALL_START_STOP, CLEAR_ALL, CALIBRATE, RESET_CAL, MAINTENANCE,
@@ -183,6 +185,9 @@ Java_com_loopstation_audio_NativeBridge_get(JNIEnv *, jobject, jlong h, jint id,
             case T_PITCH: return t.pitch.load();
             case T_TEMPO: return t.tempo.load();
             case T_REVERB: return t.reverb.load();
+            case T_EQ_LOW: return t.eqLow.load();
+            case T_EQ_MID: return t.eqMid.load();
+            case T_EQ_HIGH: return t.eqHigh.load();
             default: return 0;
         }
     }
@@ -227,6 +232,10 @@ Java_com_loopstation_audio_NativeBridge_set(JNIEnv *, jobject, jlong h, jint id,
         if (id == T_VOLUME) t.volume = (float) v;
         else if (id == T_PAN) t.pan = (float) v;
         else if (id == T_REVERB) t.reverb = std::clamp((float) v, 0.f, 1.f);
+        else if (id >= T_EQ_LOW && id <= T_EQ_HIGH) {
+            float db = std::clamp((float) v, -loop::Eq3::kMaxDb, loop::Eq3::kMaxDb);
+            (id == T_EQ_LOW ? t.eqLow : id == T_EQ_MID ? t.eqMid : t.eqHigh) = db;
+        }
         return;
     }
     bool on = v != 0;
@@ -349,6 +358,18 @@ Java_com_loopstation_audio_NativeBridge_reverbLoop(JNIEnv *env, jobject, jfloatA
         in[2 * i + 1] += orr[i];
     }
     env->SetFloatArrayRegion(mix, 0, len, in.data());
+}
+
+/** Pour les exports : égalise en place data (mono), rendu comme si le son tournait en boucle. */
+JNIEXPORT void JNICALL
+Java_com_loopstation_audio_NativeBridge_eqLoop(JNIEnv *env, jobject, jfloatArray data, jint sampleRate,
+                                               jfloat low, jfloat mid, jfloat high) {
+    if (!data) return;
+    jsize len = env->GetArrayLength(data);
+    jfloat *p = env->GetFloatArrayElements(data, nullptr);
+    if (!p) return;
+    loop::renderEqLoop(p, len, sampleRate, low, mid, high);
+    env->ReleaseFloatArrayElements(data, p, 0);
 }
 
 /**

@@ -298,7 +298,7 @@ private fun TrackStrip(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        // L'en-tête ouvre les réglages de la piste : réverbération, hauteur et tempo.
+        // L'en-tête ouvre les réglages de la piste : réverbération, égaliseur, hauteur et tempo.
         val editable = true
         val edit by rememberUpdatedState(onEdit)
         val reverb = (tr.reverb * 100).roundToInt()
@@ -325,6 +325,8 @@ private fun TrackStrip(
                 )
             } else if (reverb > 0 && st != TrackState.RECORDING) {
                 Text("RVB $reverb%", color = Cyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+            } else if (tr.eqActive && st != TrackState.RECORDING) {
+                Text("EQ", color = Cyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
             } else {
                 Text(time, color = TextDim, fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
             }

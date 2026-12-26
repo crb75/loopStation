@@ -44,6 +44,7 @@ class Storage(private val context: Context) {
             arr.put(
                 JSONObject().put("len", d.len).put("origin", d.originT)
                     .put("volume", d.volume.toDouble()).put("reverse", d.reverse).put("pan", d.pan.toDouble()).put("reverb", d.reverb.toDouble())
+                    .put("eqLow", d.eqLow.toDouble()).put("eqMid", d.eqMid.toDouble()).put("eqHigh", d.eqHigh.toDouble())
             )
         }
         val meta = JSONObject()
@@ -78,6 +79,8 @@ class Storage(private val context: Context) {
                     TrackData(
                         buf, len, o.getLong("origin"), o.getDouble("volume").toFloat(), o.getBoolean("reverse"),
                         o.optDouble("pan", 0.0).toFloat(), o.optDouble("reverb", 0.0).toFloat(),
+                        o.optDouble("eqLow", 0.0).toFloat(), o.optDouble("eqMid", 0.0).toFloat(),
+                        o.optDouble("eqHigh", 0.0).toFloat(),
                     )
                 )
             }

@@ -24,6 +24,8 @@ object I18n {
 /** Textes de l'interface dans la langue courante. */
 val S: Strings get() = if (I18n.lang == Lang.EN) En else Fr
 
+private fun signed(v: Int) = if (v > 0) "+$v" else "$v"
+
 interface Strings {
     // Écran principal
     val micNeeded: String
@@ -125,6 +127,11 @@ interface Strings {
     fun reverbLabel(percent: Int): String
     val reverbHelp: String
     val reverbRoomSection: String
+    val eqSection: String
+    fun eqLowLabel(db: Int): String
+    fun eqMidLabel(db: Int): String
+    fun eqHighLabel(db: Int): String
+    val eqFlat: String
     fun reverbSizeLabel(percent: Int): String
     fun reverbTimeLabel(seconds: Float): String
     val pitchTempoSection: String
@@ -224,7 +231,7 @@ private object Fr : Strings {
             "(FILTRE, DELAY, LO-FI), sur la durée de la piste la plus longue."
     override val exportStems = "Chaque piste séparément"
     override val exportStemsHelp = "Un fichier mono par piste, sur un cycle de la piste, sans volume, panoramique ni effets du mix, " +
-        "pour les remixer ailleurs ; sa réverbération est conservée. Les fichiers démarrent tous au même instant."
+        "pour les remixer ailleurs ; son égaliseur et sa réverbération sont conservés. Les fichiers démarrent tous au même instant."
     override val exportWhere = "Les fichiers vont dans Music/LoopStation."
     override fun mixExported(path: String) = "Mix exporté : $path"
     override val nothingToExport = "Rien à exporter"
@@ -259,6 +266,11 @@ private object Fr : Strings {
     override fun reverbLabel(percent: Int) = "Réverbération : $percent %"
     override val reverbHelp = "S'entend aussitôt. Suit le volume et le panoramique de la piste."
     override val reverbRoomSection = "Salle — commune à toutes les pistes"
+    override val eqSection = "Égaliseur — s'entend aussitôt"
+    override fun eqLowLabel(db: Int) = "Graves : ${signed(db)} dB"
+    override fun eqMidLabel(db: Int) = "Médiums : ${signed(db)} dB"
+    override fun eqHighLabel(db: Int) = "Aigus : ${signed(db)} dB"
+    override val eqFlat = "À PLAT"
     override fun reverbSizeLabel(percent: Int) = "Taille : $percent %"
     override fun reverbTimeLabel(seconds: Float) = "Durée : ${I18n.fmt("%.1f", seconds)} s"
     override val pitchTempoSection = "Hauteur et tempo — pris en compte avec « Appliquer »"
@@ -348,7 +360,7 @@ private object En : Strings {
         "(FILTER, DELAY, LO-FI), as long as the longest track."
     override val exportStems = "Each track separately"
     override val exportStemsHelp = "One mono file per track, one cycle of the track, without volume, panning or mix effects, " +
-        "to remix elsewhere; its reverb is kept. All files start at the same instant."
+        "to remix elsewhere; its equalizer and reverb are kept. All files start at the same instant."
     override val exportWhere = "Files go to Music/LoopStation."
     override fun mixExported(path: String) = "Mix exported: $path"
     override val nothingToExport = "Nothing to export"
@@ -382,6 +394,11 @@ private object En : Strings {
     override fun reverbLabel(percent: Int) = "Reverb: $percent%"
     override val reverbHelp = "Heard immediately. Follows the track's volume and panning."
     override val reverbRoomSection = "Room — shared by all tracks"
+    override val eqSection = "Equalizer — heard immediately"
+    override fun eqLowLabel(db: Int) = "Low: ${signed(db)} dB"
+    override fun eqMidLabel(db: Int) = "Mid: ${signed(db)} dB"
+    override fun eqHighLabel(db: Int) = "High: ${signed(db)} dB"
+    override val eqFlat = "FLAT"
     override fun reverbSizeLabel(percent: Int) = "Size: $percent%"
     override fun reverbTimeLabel(seconds: Float) = "Decay: ${I18n.fmt("%.1f", seconds)} s"
     override val pitchTempoSection = "Pitch and tempo — taken into account with “Apply”"

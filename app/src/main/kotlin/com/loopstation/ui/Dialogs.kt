@@ -216,6 +216,23 @@ fun TrackEditDialog(vm: LoopViewModel, track: Track, tick: State<Long>, onClose:
                     onValueChangeFinished = { vm.savePrefs() },
                 )
 
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(S.eqSection, fontSize = 12.sp, color = TextDim, modifier = Modifier.weight(1f))
+                    Chip(S.eqFlat, false, enabled = track.eqActive) {
+                        track.eqLow = 0f; track.eqMid = 0f; track.eqHigh = 0f
+                    }
+                }
+                val eqRange = -com.loopstation.audio.EQ_MAX_DB..com.loopstation.audio.EQ_MAX_DB
+                val low = track.eqLow.roundToInt()
+                Text(S.eqLowLabel(low), color = TextHi)
+                Slider(value = low.toFloat(), valueRange = eqRange, steps = 23, onValueChange = { track.eqLow = it.roundToInt().toFloat() })
+                val mid = track.eqMid.roundToInt()
+                Text(S.eqMidLabel(mid), color = TextHi)
+                Slider(value = mid.toFloat(), valueRange = eqRange, steps = 23, onValueChange = { track.eqMid = it.roundToInt().toFloat() })
+                val high = track.eqHigh.roundToInt()
+                Text(S.eqHighLabel(high), color = TextHi)
+                Slider(value = high.toFloat(), valueRange = eqRange, steps = 23, onValueChange = { track.eqHigh = it.roundToInt().toFloat() })
+
                 Text(S.pitchTempoSection, fontSize = 12.sp, color = TextDim, modifier = Modifier.padding(top = 8.dp))
                 Text(S.pitchLabel(pitch), fontWeight = FontWeight.SemiBold, color = if (editable) TextHi else TextDim)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

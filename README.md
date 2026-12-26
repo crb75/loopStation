@@ -8,6 +8,7 @@ Interface en Kotlin et Jetpack Compose ; moteur audio temps réel en C++, avec [
 
 - **5 pistes synchronisées**, ou **10 en mode multi-pistes** (deux banques, 1–5 et 6–10, qu'on affiche tour à tour pendant que toutes jouent), chacune avec son bouton REC → PLAY → OVERDUB, son fader de volume, son panoramique et son vumètre.
 - **Par piste** : STOP, UNDO / REDO du dernier overdub, lecture inversée (REV), effacement (appui long sur STOP).
+- **Égaliseur par piste** : trois bandes (graves sous 200 Hz, médiums autour de 1 kHz, aigus au-dessus de 4 kHz), de −12 à +12 dB, réglables en direct dans les réglages de la piste et sauvegardées dans les mémoires.
 - **Réverbération par piste** : chaque piste dose son envoi vers une réverbération stéréo commune ; le réglage s'entend aussitôt et se trouve dans les réglages de la piste (en touchant son en-tête). La taille de la salle et la durée de la queue (0,3 à 6 s), communes à toutes les pistes, se règlent au même endroit.
 - **Hauteur et tempo par piste**, indépendants l'un de l'autre : transposition de ±12 demi-tons et tempo de 50 à 200 %, en touchant l'en-tête de la piste. Les réglages s'appliquent toujours au son d'origine, qu'on retrouve intact en revenant à 0 et 100 %.
 - **Tempo** : BPM réglable, tap tempo, signature de 2/4 à 7/4, métronome (CLIC) et décompte d'une mesure.
@@ -19,7 +20,7 @@ Interface en Kotlin et Jetpack Compose ; moteur audio temps réel en C++, avec [
   - le **tempo du fichier est détecté** automatiquement et affiché, avec le nombre de temps du segment ;
   - le segment est **étiré** sans changer de hauteur pour passer au tempo du projet (désactivable dans les réglages).
 - **Mémoires** : sauvegarde et rechargement de sessions complètes.
-- **Sortie stéréo** ; **export WAV** dans `Music/LoopStation` : le mix en stéréo, ou chaque piste dans son propre fichier mono (sans volume ni panoramique, toutes calées sur le même instant de départ). La réverbération est incluse dans les deux cas, et les effets actifs (FILTRE, DELAY, LO-FI) dans le mix ; ils sont rendus comme à l'écoute en boucle : la queue et les échos de la fin reviennent au début du fichier.
+- **Sortie stéréo** ; **export WAV** dans `Music/LoopStation` : le mix en stéréo, ou chaque piste dans son propre fichier mono (sans volume ni panoramique, toutes calées sur le même instant de départ). L'égaliseur et la réverbération de chaque piste sont inclus dans les deux cas, et les effets actifs (FILTRE, DELAY, LO-FI) dans le mix ; ils sont rendus comme à l'écoute en boucle : la queue et les échos de la fin reviennent au début du fichier.
 - **Compensation de latence**, réglable à la main ou mesurée automatiquement.
 - **Interface en français ou en anglais**, basculable à tout moment dans les réglages, sans redémarrage.
 
@@ -88,6 +89,7 @@ Android 8.0 (API 26) minimum.
 | --- | --- |
 | `cpp/LoopEngine.h`, `.cpp` | Cœur du looper en C++, indépendant d'Android : transport, pistes, enregistrement, overdub, métronome, effets, calibration. |
 | `cpp/Tempo.h`, `.cpp` | Détection du tempo des fichiers importés (courbe d'attaques + autocorrélation). |
+| `cpp/Eq.h`, `.cpp` | Égaliseur 3 bandes d'une piste. |
 | `cpp/Reverb.h`, `.cpp` | Réverbération stéréo temps réel, partagée par les pistes. |
 | `cpp/TimeStretch.h`, `.cpp` | Étirement temporel hors-ligne (WSOLA) et changement de hauteur ; sert à l'import et aux réglages par piste. |
 | `cpp/native-lib.cpp` | Flux Oboe (micro + sortie stéréo dans un même callback temps réel) et pont JNI. |

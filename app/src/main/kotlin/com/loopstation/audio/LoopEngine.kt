@@ -31,6 +31,7 @@ internal object NativeBridge {
     external fun transformTrack(h: Long, track: Int, semitones: Float, tempoPercent: Float): Int
     external fun detectTempo(data: FloatArray, sampleRate: Int): Float
     external fun fxLoop(h: Long, mix: FloatArray)
+    external fun eqLoop(data: FloatArray, sampleRate: Int, low: Float, mid: Float, high: Float)
     external fun reverbLoop(send: FloatArray, mix: FloatArray, sampleRate: Int, size: Float, seconds: Float)
     external fun preview(h: Long, data: FloatArray?, offset: Int, len: Int)
     external fun loadCommit(h: Long, measureLen: Int, loopLen: Int, bpm: Float, beats: Int)
@@ -78,6 +79,9 @@ internal object NativeBridge {
     const val T_PITCH = 109
     const val T_TEMPO = 110
     const val T_REVERB = 111
+    const val T_EQ_LOW = 112
+    const val T_EQ_MID = 113
+    const val T_EQ_HIGH = 114
 
     const val CMD_MAIN = 0
     const val CMD_STOP = 1
@@ -111,6 +115,17 @@ class Track internal constructor(private val h: Long, val index: Int) {
     var reverb: Float
         get() = g(NativeBridge.T_REVERB).toFloat()
         set(v) = NativeBridge.set(h, NativeBridge.T_REVERB, index, v.toDouble())
+    /** Égaliseur de la piste : gain de chaque bande en dB, de -[EQ_MAX_DB] à +[EQ_MAX_DB]. */
+    var eqLow: Float
+        get() = g(NativeBridge.T_EQ_LOW).toFloat()
+        set(v) = NativeBridge.set(h, NativeBridge.T_EQ_LOW, index, v.toDouble())
+    var eqMid: Float
+        get() = g(NativeBridge.T_EQ_MID).toFloat()
+        set(v) = NativeBridge.set(h, NativeBridge.T_EQ_MID, index, v.toDouble())
+    var eqHigh: Float
+        get() = g(NativeBridge.T_EQ_HIGH).toFloat()
+        set(v) = NativeBridge.set(h, NativeBridge.T_EQ_HIGH, index, v.toDouble())
+    val eqActive: Boolean get() = eqLow != 0f || eqMid != 0f || eqHigh != 0f
     val reverse: Boolean get() = g(NativeBridge.T_REVERSE) != 0.0
     val peak: Float get() = g(NativeBridge.T_PEAK).toFloat()
     /** Un overdub peut être annulé (layerOn) ou rétabli (!layerOn). */
@@ -124,8 +139,10 @@ class Track internal constructor(private val h: Long, val index: Int) {
 
 class TrackData(
     val buf: FloatArray, val len: Int, val originT: Long, val volume: Float, val reverse: Boolean, val pan: Float = 0f,
-    val reverb: Float = 0f,
+    val reverb: Float = 0f, val eqLow: Float = 0f, val eqMid: Float = 0f, val eqHigh: Float = 0f,
 )
+
+const val EQ_MAX_DB = 12f
 
 /** Gains gauche / droite à puissance constante, unitaires au centre (même loi que le moteur natif). */
 fun panGains(pan: Float): Pair<Float, Float> {
@@ -216,13 +233,17 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
 
     /** Photo des pistes non vides (overdub actif fusionné) pour sauvegarde. */
     fun snapshotTracks(): List<TrackData?> = tracks.map { tr ->
-        NativeBridge.trackData(handle, tr.index)?.let { TrackData(it, it.size, tr.originT, tr.volume, tr.reverse, tr.pan, tr.reverb) }
+        NativeBridge.trackData(handle, tr.index)?.let { TrackData(it, it.size, tr.originT, tr.volume, tr.reverse, tr.pan, tr.reverb, tr.eqLow, tr.eqMid, tr.eqHigh)
+        }
     }
 
     fun load(data: List<TrackData?>, measureLen: Int, loopLen: Int, bpm: Float, beats: Int) {
         data.forEachIndexed { i, d ->
             if (d != null && i < tracks.size) {
                 NativeBridge.loadTrack(handle, i, d.buf, d.len, d.originT, d.volume, d.pan, d.reverse, d.reverb)
+                tracks[i].eqLow = d.eqLow
+                tracks[i].eqMid = d.eqMid
+                tracks[i].eqHigh = d.eqHigh
             }
         }
         NativeBridge.loadCommit(handle, measureLen, loopLen, bpm, beats)
@@ -257,6 +278,23 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
     val previewPos: Int get() = g(NativeBridge.PREVIEW_POS).toInt()
 
     /**
+     * Un cycle de la piste dans l'ordre où on l'entend à partir du début du transport (lecture
+     * inversée comprise), passé par son égaliseur.
+     */
+    private fun cycle(d: TrackData): FloatArray {
+        var idx = Math.floorMod(-d.originT, d.len.toLong()).toInt()
+        val out = FloatArray(d.len) {
+            val s = d.buf[if (d.reverse) d.len - 1 - idx else idx]
+            if (++idx >= d.len) idx = 0
+            s
+        }
+        if (d.eqLow != 0f || d.eqMid != 0f || d.eqHigh != 0f) {
+            NativeBridge.eqLoop(out, sampleRate, d.eqLow, d.eqMid, d.eqHigh)
+        }
+        return out
+    }
+
+    /**
      * Mixage hors-ligne d'un cycle de la piste la plus longue, en stéréo entrelacée, réverbération
      * et effets du mix compris : ils sont rendus comme à l'écoute en boucle, la queue et les échos
      * de la fin revenant au début.
@@ -272,9 +310,10 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
             val gl = d.volume * pl
             val gr = d.volume * pr
             val amount = d.reverb.coerceIn(0f, 1f)
-            var idx = Math.floorMod(-d.originT, d.len.toLong()).toInt()
+            val src = cycle(d)
+            var idx = 0
             for (i in 0 until total) {
-                val s = d.buf[if (d.reverse) d.len - 1 - idx else idx]
+                val s = src[idx]
                 out[2 * i] += s * gl
                 out[2 * i + 1] += s * gr
                 if (send != null && amount > 0f) { // après volume et panoramique, comme à l'écoute
@@ -297,7 +336,7 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
 
     /**
      * Un cycle de chaque piste non vide, en mono, pour un export en fichiers séparés : (index de piste, son).
-     * Chaque piste est telle qu'on l'entend seule (overdubs et lecture inversée compris) mais sans son
+     * Chaque piste est telle qu'on l'entend seule (overdubs, lecture inversée et égaliseur compris) mais sans son
      * volume ni son panoramique, pour être remixée ailleurs. Toutes commencent au même instant du
      * transport : mises en boucle côte à côte, elles restent en phase.
      * Une piste qui a de la réverbération la garde, ramenée en mono et dosée comme à l'écoute
@@ -306,14 +345,9 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
     fun renderStems(): List<Pair<Int, FloatArray>> =
         snapshotTracks().mapIndexedNotNull { index, d ->
             if (d == null) return@mapIndexedNotNull null
-            var idx = Math.floorMod(-d.originT, d.len.toLong()).toInt()
+            val out = cycle(d)
             var pk = 0f
-            val out = FloatArray(d.len) {
-                val s = d.buf[if (d.reverse) d.len - 1 - idx else idx]
-                if (++idx >= d.len) idx = 0
-                pk = max(pk, abs(s))
-                s
-            }
+            for (s in out) pk = max(pk, abs(s))
             val amount = d.reverb.coerceIn(0f, 1f)
             if (amount > 0f) {
                 val send = FloatArray(d.len * 2) { out[it / 2] * amount }

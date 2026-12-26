@@ -703,6 +703,9 @@ void LoopEngine::mixTrack(Track &tr, int64_t tau0, int n) {
     float gl = tr.gainL, gr = tr.gainR;
     float up = tr.fastStart ? attackCoef_ : rampCoef_;
     float send = std::clamp(tr.reverb.load(std::memory_order_relaxed), 0.f, 1.f);
+    tr.eq.setGains(tr.eqLow.load(std::memory_order_relaxed), tr.eqMid.load(std::memory_order_relaxed),
+                   tr.eqHigh.load(std::memory_order_relaxed), sr_);
+    bool eqOn = tr.eq.active();
     float pk = 0;
     for (int i = 0; i < n; i++) {
         bool audible = playing || (pending && tau0 + i >= recTo);
@@ -715,6 +718,7 @@ void LoopEngine::mixTrack(Track &tr, int64_t tau0, int n) {
             int j = rev ? len - 1 - idx : idx;
             float s = buf[j];
             if (layer) s += layer[j];
+            if (eqOn) s = tr.eq.process(s);
             mixL_[i] += s * gl;
             mixR_[i] += s * gr;
             if (send > 0) {  // après volume et panoramique : la réverbération suit le fader
@@ -724,6 +728,8 @@ void LoopEngine::mixTrack(Track &tr, int64_t tau0, int n) {
             }
             float a = std::fabs(s) * std::max(gl, gr);
             if (a > pk) pk = a;
+        } else if (eqOn) {
+            tr.eq.reset();  // piste muette : les filtres repartiront de zéro
         }
         if (++idx >= len) idx = 0;
     }

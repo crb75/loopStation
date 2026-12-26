@@ -15,6 +15,7 @@
 #include <mutex>
 #include <vector>
 
+#include "Eq.h"
 #include "Reverb.h"
 
 namespace loop {
@@ -47,6 +48,10 @@ struct Track {
     std::atomic<float> volume{0.8f};
     std::atomic<float> pan{0.f};          // -1 gauche … 1 droite
     std::atomic<float> reverb{0.f};       // part du signal envoyée à la réverbération, 0 à 1
+    // Égaliseur de la piste, en dB par bande ; appliqué avant le volume, le panoramique et la réverbération
+    std::atomic<float> eqLow{0.f};
+    std::atomic<float> eqMid{0.f};
+    std::atomic<float> eqHigh{0.f};
     std::atomic<bool> reverse{false};
     std::atomic<float> peak{0.f};
     std::atomic<bool> needsTrim{false};
@@ -59,6 +64,7 @@ struct Track {
 
     // fil audio uniquement
     float gainL = 0, gainR = 0;
+    Eq3 eq;
     bool fastStart = false;           // la lecture vient de (re)démarrer : montée de volume quasi immédiate
     float pre[kMaxSeam] = {};         // son capté juste avant le début de la boucle, pour le raccord de bouclage
     bool recActive = false;

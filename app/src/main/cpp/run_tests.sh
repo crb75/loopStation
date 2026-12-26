@@ -11,5 +11,5 @@ if command -v xcrun >/dev/null 2>&1; then
     flags="-isysroot $sdk -nostdinc++ -isystem $sdk/usr/include/c++/v1"
 fi
 ${CXX:-c++} $flags -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
-    LoopEngine.cpp TimeStretch.cpp Tempo.cpp Reverb.cpp engine_test.cpp -o "$out"
+    LoopEngine.cpp TimeStretch.cpp Tempo.cpp Reverb.cpp Eq.cpp engine_test.cpp -o "$out"
 "$out"
