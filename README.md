@@ -21,7 +21,7 @@ Interface en Kotlin et Jetpack Compose ; moteur audio temps réel en C++, avec [
   - le **tempo du fichier est détecté** automatiquement et affiché, avec le nombre de temps du segment ;
   - le segment est **étiré** sans changer de hauteur pour passer au tempo du projet (désactivable dans les réglages).
 - **Mémoires** : sauvegarde et rechargement de sessions complètes.
-- **Limiteur de sortie** : empêche le mix de dépasser un plafond réglable (−12 à 0 dB, −1 dB par défaut) sans saturation, avec un relâchement réglable (20 ms à 1 s, 150 ms par défaut) ; actif par défaut, il se règle dans les réglages, qui affichent la réduction en cours.
+- **Limiteur de sortie** : empêche le mix de dépasser un plafond réglable (−12 à 0 dB, −1 dB par défaut) sans saturation, avec un relâchement réglable (20 ms à 1 s, 150 ms par défaut) ; actif par défaut, il se règle dans les réglages, et un indicateur LIM sous le niveau d'entrée, sur l'écran principal, montre la réduction en cours.
 - **Sortie stéréo** ; **export WAV** dans `Music/LoopStation` : le mix en stéréo, ou chaque piste dans son propre fichier mono (sans volume ni panoramique, toutes calées sur le même instant de départ). L'égaliseur, le compresseur et la réverbération de chaque piste sont inclus dans les deux cas, et les effets actifs (FILTRE, DELAY, LO-FI) ainsi que le limiteur dans le mix ; ils sont rendus comme à l'écoute en boucle : la queue et les échos de la fin reviennent au début du fichier.
 - **Compensation de latence**, réglable à la main ou mesurée automatiquement.
 - **Interface en français ou en anglais**, basculable à tout moment dans les réglages, sans redémarrage.

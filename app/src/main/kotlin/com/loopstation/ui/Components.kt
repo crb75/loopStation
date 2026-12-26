@@ -114,6 +114,26 @@ fun LevelBar(level: Float, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Réduction de gain du limiteur : la barre se remplit depuis la droite, pleine à [fullDb] dB retirés.
+ * [reductionDb] est négatif ou nul.
+ */
+@Composable
+fun ReductionBar(reductionDb: Float, modifier: Modifier = Modifier, fullDb: Float = 12f) {
+    Canvas(modifier.height(6.dp).fillMaxWidth()) {
+        val r = CornerRadius(size.height / 2)
+        drawRoundRect(PanelHi, cornerRadius = r)
+        val l = (-reductionDb / fullDb).coerceIn(0f, 1f)
+        if (l > 0.01f) {
+            val w = size.width * l
+            drawRoundRect(
+                if (l > 0.5f) Red else Amber,
+                topLeft = Offset(size.width - w, 0f), size = Size(w, size.height), cornerRadius = r,
+            )
+        }
+    }
+}
+
 /** Fader vertical avec vumètre intégré. */
 @Composable
 fun Fader(value: Float, peak: Float, color: Color, modifier: Modifier = Modifier, onChange: (Float) -> Unit) {

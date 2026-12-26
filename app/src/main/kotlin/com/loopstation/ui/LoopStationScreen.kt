@@ -175,8 +175,23 @@ private fun TopBar(
                 Text(S.audioError(err), color = Red, fontSize = 10.sp, maxLines = 1)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("IN ", color = TextDim, fontSize = 9.sp)
-                    LevelBar(vm.engine.inputPeak, Modifier.width(90.dp))
+                    Text("IN", color = TextDim, fontSize = 9.sp, modifier = Modifier.width(22.dp))
+                    LevelBar(vm.engine.inputPeak, Modifier.width(58.dp))
+                }
+                if (vm.engine.limiterOn) {
+                    // réduction du limiteur de sortie : la barre et la valeur n'apparaissent que lorsqu'il agit
+                    val reduction = vm.engine.limiterReductionDb
+                    val acting = reduction <= -0.1f
+                    Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("LIM", color = if (acting) Amber else TextDim, fontSize = 9.sp, modifier = Modifier.width(22.dp))
+                        ReductionBar(reduction, Modifier.width(58.dp))
+                        if (acting) {
+                            Text(
+                                " " + I18n.fmt("%.1f", reduction), color = Amber, fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false,
+                            )
+                        }
+                    }
                 }
             }
         }

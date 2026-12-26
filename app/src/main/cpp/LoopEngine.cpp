@@ -688,7 +688,8 @@ void LoopEngine::processChunk(const float *in, float *out, int n) {
     outputPeak = std::max(outPk, outputPeak.load(std::memory_order_relaxed) * 0.9f);
     // pour l'affichage : la plus forte réduction récente, qui s'efface peu à peu
     float shown = limiterGain.load(std::memory_order_relaxed);
-    limiterGain = std::min(minGain, shown + (1.f - shown) * 0.1f);
+    // (en un tiers de seconde environ, quelle que soit la taille des blocs, pour rester lisible à l'écran)
+    limiterGain = std::min(minGain, shown + (1.f - shown) * (1.f - std::exp(-n / (0.3f * sr_))));
 
     if (wasRunning) updateStates(tau0 + n);
     now.store(nowV + n);
