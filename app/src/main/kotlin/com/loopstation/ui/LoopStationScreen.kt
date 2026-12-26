@@ -191,12 +191,15 @@ private fun TopBar(
                 }
                 if (vm.engine.limiterOn) {
                     val reduction = vm.engine.limiterReductionDb
-                    val acting = reduction <= -0.1f
+                    // maintien de crête : le repère et la valeur gardent un instant la plus forte réduction
+                    val limHold = remember { PeakHold() }
+                    val held = -12f * limHold.update(-reduction / 12f, now)
+                    val acting = held <= -0.1f
                     MeterRow("LIM", if (acting) Amber else TextDim) {
-                        ReductionBar(reduction, Modifier.width(58.dp))
+                        ReductionBar(reduction, Modifier.width(58.dp), heldDb = held)
                         if (acting) {
                             Text(
-                                " " + I18n.fmt("%.1f", reduction), color = Amber, fontSize = 8.sp, lineHeight = 9.sp,
+                                " " + I18n.fmt("%.1f", held), color = Amber, fontSize = 8.sp, lineHeight = 9.sp,
                                 fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false,
                             )
                         }

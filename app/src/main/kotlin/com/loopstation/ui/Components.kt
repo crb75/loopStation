@@ -157,10 +157,11 @@ fun LevelBar(level: Float, modifier: Modifier = Modifier, height: Dp = 6.dp, now
 
 /**
  * Réduction de gain du limiteur : la barre se remplit depuis la droite, pleine à [fullDb] dB retirés.
- * [reductionDb] est négatif ou nul.
+ * [reductionDb] est négatif ou nul. [heldDb], s'il est donné, place un repère à la plus forte
+ * réduction récente (voir [PeakHold]).
  */
 @Composable
-fun ReductionBar(reductionDb: Float, modifier: Modifier = Modifier, fullDb: Float = 12f) {
+fun ReductionBar(reductionDb: Float, modifier: Modifier = Modifier, fullDb: Float = 12f, heldDb: Float = 0f) {
     Canvas(modifier.height(6.dp).fillMaxWidth()) {
         val r = CornerRadius(size.height / 2)
         drawRoundRect(PanelHi, cornerRadius = r)
@@ -170,6 +171,15 @@ fun ReductionBar(reductionDb: Float, modifier: Modifier = Modifier, fullDb: Floa
             drawRoundRect(
                 if (l > 0.5f) Red else Amber,
                 topLeft = Offset(size.width - w, 0f), size = Size(w, size.height), cornerRadius = r,
+            )
+        }
+        val held = (-heldDb / fullDb).coerceIn(0f, 1f)
+        if (held > 0.01f) {
+            val mw = 2.dp.toPx()
+            drawRect(
+                if (held > 0.5f) Red else Amber,
+                topLeft = Offset((size.width * (1 - held)).coerceIn(0f, size.width - mw), 0f),
+                size = Size(mw, size.height),
             )
         }
     }
