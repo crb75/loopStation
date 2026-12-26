@@ -8,7 +8,6 @@ namespace loop {
 namespace {
 
 const double kPi = 3.14159265358979323846;
-const double kLowHz = 200, kMidHz = 1000, kHighHz = 4000;
 const double kShelfQ = 0.707, kMidQ = 0.9;
 
 enum class Kind { LowShelf, Peak, HighShelf };
@@ -38,16 +37,21 @@ void design(Kind kind, double hz, double q, double db, int sr, float &b0, float 
 
 }  // namespace
 
-void Eq3::setGains(float lowDb, float midDb, float highDb, int sampleRate) {
+void Eq3::setGains(float lowDb, float midDb, float highDb, int sampleRate, float lowHz, float midHz, float highHz) {
     lowDb = std::clamp(lowDb, -kMaxDb, kMaxDb);
     midDb = std::clamp(midDb, -kMaxDb, kMaxDb);
     highDb = std::clamp(highDb, -kMaxDb, kMaxDb);
-    if (lowDb == low_ && midDb == mid_ && highDb == high_ && sampleRate == sr_) return;
+    lowHz = std::clamp(lowHz, kLowMinHz, kLowMaxHz);
+    midHz = std::clamp(midHz, kMidMinHz, kMidMaxHz);
+    highHz = std::clamp(highHz, kHighMinHz, kHighMaxHz);
+    if (lowDb == low_ && midDb == mid_ && highDb == high_ && sampleRate == sr_ &&
+        lowHz == lowHz_ && midHz == midHz_ && highHz == highHz_) return;
     low_ = lowDb; mid_ = midDb; high_ = highDb; sr_ = sampleRate;
+    lowHz_ = lowHz; midHz_ = midHz; highHz_ = highHz;
     Band &l = bands_[0], &m = bands_[1], &h = bands_[2];
-    design(Kind::LowShelf, kLowHz, kShelfQ, lowDb, sampleRate, l.b0, l.b1, l.b2, l.a1, l.a2);
-    design(Kind::Peak, kMidHz, kMidQ, midDb, sampleRate, m.b0, m.b1, m.b2, m.a1, m.a2);
-    design(Kind::HighShelf, kHighHz, kShelfQ, highDb, sampleRate, h.b0, h.b1, h.b2, h.a1, h.a2);
+    design(Kind::LowShelf, lowHz, kShelfQ, lowDb, sampleRate, l.b0, l.b1, l.b2, l.a1, l.a2);
+    design(Kind::Peak, midHz, kMidQ, midDb, sampleRate, m.b0, m.b1, m.b2, m.a1, m.a2);
+    design(Kind::HighShelf, highHz, kShelfQ, highDb, sampleRate, h.b0, h.b1, h.b2, h.a1, h.a2);
     bool wasActive = active_;
     active_ = lowDb != 0 || midDb != 0 || highDb != 0;
     if (!wasActive) reset();
@@ -57,10 +61,11 @@ void Eq3::reset() {
     for (Band &b : bands_) b.z1 = b.z2 = 0;
 }
 
-void renderEqLoop(float *buf, int n, int sampleRate, float lowDb, float midDb, float highDb) {
+void renderEqLoop(float *buf, int n, int sampleRate, float lowDb, float midDb, float highDb,
+                  float lowHz, float midHz, float highHz) {
     if (n <= 0) return;
     Eq3 eq;
-    eq.setGains(lowDb, midDb, highDb, sampleRate);
+    eq.setGains(lowDb, midDb, highDb, sampleRate, lowHz, midHz, highHz);
     if (!eq.active()) return;
     // la fin de la boucle précède son début : on y passe d'abord, pour mettre les filtres en régime
     for (int i = std::max(0, n - sampleRate / 2); i < n; i++) eq.process(buf[i]);

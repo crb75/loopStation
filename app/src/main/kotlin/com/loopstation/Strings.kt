@@ -24,6 +24,8 @@ object I18n {
 /** Textes de l'interface dans la langue courante. */
 val S: Strings get() = if (I18n.lang == Lang.EN) En else Fr
 
+private fun hertz(hz: Int) = if (hz >= 1000) I18n.fmt("%.1f kHz", hz / 1000f) else "$hz Hz"
+
 private fun signed(v: Int) = if (v > 0) "+$v" else "$v"
 
 interface Strings {
@@ -132,6 +134,7 @@ interface Strings {
     fun eqMidLabel(db: Int): String
     fun eqHighLabel(db: Int): String
     val eqFlat: String
+    fun eqFreqLabel(hz: Int): String
     fun reverbSizeLabel(percent: Int): String
     fun reverbTimeLabel(seconds: Float): String
     val pitchTempoSection: String
@@ -271,6 +274,7 @@ private object Fr : Strings {
     override fun eqMidLabel(db: Int) = "Médiums : ${signed(db)} dB"
     override fun eqHighLabel(db: Int) = "Aigus : ${signed(db)} dB"
     override val eqFlat = "À PLAT"
+    override fun eqFreqLabel(hz: Int) = "Fréquence : ${hertz(hz)}"
     override fun reverbSizeLabel(percent: Int) = "Taille : $percent %"
     override fun reverbTimeLabel(seconds: Float) = "Durée : ${I18n.fmt("%.1f", seconds)} s"
     override val pitchTempoSection = "Hauteur et tempo — pris en compte avec « Appliquer »"
@@ -399,6 +403,7 @@ private object En : Strings {
     override fun eqMidLabel(db: Int) = "Mid: ${signed(db)} dB"
     override fun eqHighLabel(db: Int) = "High: ${signed(db)} dB"
     override val eqFlat = "FLAT"
+    override fun eqFreqLabel(hz: Int) = "Frequency: ${hertz(hz)}"
     override fun reverbSizeLabel(percent: Int) = "Size: $percent%"
     override fun reverbTimeLabel(seconds: Float) = "Decay: ${I18n.fmt("%.1f", seconds)} s"
     override val pitchTempoSection = "Pitch and tempo — taken into account with “Apply”"

@@ -704,7 +704,8 @@ void LoopEngine::mixTrack(Track &tr, int64_t tau0, int n) {
     float up = tr.fastStart ? attackCoef_ : rampCoef_;
     float send = std::clamp(tr.reverb.load(std::memory_order_relaxed), 0.f, 1.f);
     tr.eq.setGains(tr.eqLow.load(std::memory_order_relaxed), tr.eqMid.load(std::memory_order_relaxed),
-                   tr.eqHigh.load(std::memory_order_relaxed), sr_);
+                   tr.eqHigh.load(std::memory_order_relaxed), sr_, tr.eqLowHz.load(std::memory_order_relaxed),
+                   tr.eqMidHz.load(std::memory_order_relaxed), tr.eqHighHz.load(std::memory_order_relaxed));
     bool eqOn = tr.eq.active();
     float pk = 0;
     for (int i = 0; i < n; i++) {

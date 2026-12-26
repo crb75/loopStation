@@ -35,7 +35,11 @@ import com.loopstation.S
 import com.loopstation.audio.CalState
 import com.loopstation.audio.Track
 import com.loopstation.audio.TrackState
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.roundToInt
+import com.loopstation.audio.EQ_MAX_DB
+import com.loopstation.audio.EqBand
 
 @Composable
 fun SettingsDialog(vm: LoopViewModel, tick: State<Long>, onClose: () -> Unit) {
@@ -218,20 +222,19 @@ fun TrackEditDialog(vm: LoopViewModel, track: Track, tick: State<Long>, onClose:
 
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(S.eqSection, fontSize = 12.sp, color = TextDim, modifier = Modifier.weight(1f))
-                    Chip(S.eqFlat, false, enabled = track.eqActive) {
+                    Chip(S.eqFlat, false, enabled = track.eqActive || !track.eqDefaultFreqs) {
                         track.eqLow = 0f; track.eqMid = 0f; track.eqHigh = 0f
+                        track.eqLowHz = EqBand.LOW.defaultHz
+                        track.eqMidHz = EqBand.MID.defaultHz
+                        track.eqHighHz = EqBand.HIGH.defaultHz
                     }
                 }
-                val eqRange = -com.loopstation.audio.EQ_MAX_DB..com.loopstation.audio.EQ_MAX_DB
-                val low = track.eqLow.roundToInt()
-                Text(S.eqLowLabel(low), color = TextHi)
-                Slider(value = low.toFloat(), valueRange = eqRange, steps = 23, onValueChange = { track.eqLow = it.roundToInt().toFloat() })
-                val mid = track.eqMid.roundToInt()
-                Text(S.eqMidLabel(mid), color = TextHi)
-                Slider(value = mid.toFloat(), valueRange = eqRange, steps = 23, onValueChange = { track.eqMid = it.roundToInt().toFloat() })
-                val high = track.eqHigh.roundToInt()
-                Text(S.eqHighLabel(high), color = TextHi)
-                Slider(value = high.toFloat(), valueRange = eqRange, steps = 23, onValueChange = { track.eqHigh = it.roundToInt().toFloat() })
+                EqBandControls(S.eqLowLabel(track.eqLow.roundToInt()), EqBand.LOW, track.eqLow, track.eqLowHz,
+                    { track.eqLow = it }, { track.eqLowHz = it })
+                EqBandControls(S.eqMidLabel(track.eqMid.roundToInt()), EqBand.MID, track.eqMid, track.eqMidHz,
+                    { track.eqMid = it }, { track.eqMidHz = it })
+                EqBandControls(S.eqHighLabel(track.eqHigh.roundToInt()), EqBand.HIGH, track.eqHigh, track.eqHighHz,
+                    { track.eqHigh = it }, { track.eqHighHz = it })
 
                 Text(S.pitchTempoSection, fontSize = 12.sp, color = TextDim, modifier = Modifier.padding(top = 8.dp))
                 Text(S.pitchLabel(pitch), fontWeight = FontWeight.SemiBold, color = if (editable) TextHi else TextDim)
@@ -268,6 +271,29 @@ fun TrackEditDialog(vm: LoopViewModel, track: Track, tick: State<Long>, onClose:
                 Text(S.tempoSyncHint, fontSize = 12.sp)
                 Text(S.trackEditHelp, fontSize = 12.sp, color = TextDim)
             }
+        },
+    )
+}
+
+/** Une bande de l'égaliseur : son gain par pas de 1 dB, puis sa fréquence sur une échelle logarithmique. */
+@Composable
+private fun EqBandControls(
+    label: String, band: EqBand, db: Float, hz: Float, onDb: (Float) -> Unit, onHz: (Float) -> Unit,
+) {
+    Text(label, color = TextHi)
+    Slider(
+        value = db.roundToInt().toFloat(), valueRange = -EQ_MAX_DB..EQ_MAX_DB, steps = 23,
+        onValueChange = { onDb(it.roundToInt().toFloat()) },
+    )
+    Text(S.eqFreqLabel(hz.roundToInt()), fontSize = 12.sp)
+    val span = ln(band.maxHz / band.minHz)
+    Slider(
+        value = (ln(hz / band.minHz) / span).coerceIn(0f, 1f),
+        onValueChange = {
+            // arrondi lisible : à 10 Hz près sous 1 kHz, à 100 Hz près au-dessus
+            val raw = band.minHz * exp(it * span)
+            val step = if (raw < 1000f) 10f else 100f
+            onHz(((raw / step).roundToInt() * step).coerceIn(band.minHz, band.maxHz))
         },
     )
 }

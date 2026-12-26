@@ -31,7 +31,9 @@ internal object NativeBridge {
     external fun transformTrack(h: Long, track: Int, semitones: Float, tempoPercent: Float): Int
     external fun detectTempo(data: FloatArray, sampleRate: Int): Float
     external fun fxLoop(h: Long, mix: FloatArray)
-    external fun eqLoop(data: FloatArray, sampleRate: Int, low: Float, mid: Float, high: Float)
+    external fun eqLoop(
+        data: FloatArray, sampleRate: Int, low: Float, mid: Float, high: Float, lowHz: Float, midHz: Float, highHz: Float,
+    )
     external fun reverbLoop(send: FloatArray, mix: FloatArray, sampleRate: Int, size: Float, seconds: Float)
     external fun preview(h: Long, data: FloatArray?, offset: Int, len: Int)
     external fun loadCommit(h: Long, measureLen: Int, loopLen: Int, bpm: Float, beats: Int)
@@ -82,6 +84,9 @@ internal object NativeBridge {
     const val T_EQ_LOW = 112
     const val T_EQ_MID = 113
     const val T_EQ_HIGH = 114
+    const val T_EQ_LOW_HZ = 115
+    const val T_EQ_MID_HZ = 116
+    const val T_EQ_HIGH_HZ = 117
 
     const val CMD_MAIN = 0
     const val CMD_STOP = 1
@@ -126,6 +131,19 @@ class Track internal constructor(private val h: Long, val index: Int) {
         get() = g(NativeBridge.T_EQ_HIGH).toFloat()
         set(v) = NativeBridge.set(h, NativeBridge.T_EQ_HIGH, index, v.toDouble())
     val eqActive: Boolean get() = eqLow != 0f || eqMid != 0f || eqHigh != 0f
+    /** Fréquence de chaque bande de l'égaliseur, en Hz (voir [EqBand]). */
+    var eqLowHz: Float
+        get() = g(NativeBridge.T_EQ_LOW_HZ).toFloat()
+        set(v) = NativeBridge.set(h, NativeBridge.T_EQ_LOW_HZ, index, v.toDouble())
+    var eqMidHz: Float
+        get() = g(NativeBridge.T_EQ_MID_HZ).toFloat()
+        set(v) = NativeBridge.set(h, NativeBridge.T_EQ_MID_HZ, index, v.toDouble())
+    var eqHighHz: Float
+        get() = g(NativeBridge.T_EQ_HIGH_HZ).toFloat()
+        set(v) = NativeBridge.set(h, NativeBridge.T_EQ_HIGH_HZ, index, v.toDouble())
+    /** Vrai si les fréquences sont celles d'origine. */
+    val eqDefaultFreqs: Boolean
+        get() = eqLowHz == EqBand.LOW.defaultHz && eqMidHz == EqBand.MID.defaultHz && eqHighHz == EqBand.HIGH.defaultHz
     val reverse: Boolean get() = g(NativeBridge.T_REVERSE) != 0.0
     val peak: Float get() = g(NativeBridge.T_PEAK).toFloat()
     /** Un overdub peut être annulé (layerOn) ou rétabli (!layerOn). */
@@ -140,7 +158,14 @@ class Track internal constructor(private val h: Long, val index: Int) {
 class TrackData(
     val buf: FloatArray, val len: Int, val originT: Long, val volume: Float, val reverse: Boolean, val pan: Float = 0f,
     val reverb: Float = 0f, val eqLow: Float = 0f, val eqMid: Float = 0f, val eqHigh: Float = 0f,
+    val eqLowHz: Float = EqBand.LOW.defaultHz, val eqMidHz: Float = EqBand.MID.defaultHz,
+    val eqHighHz: Float = EqBand.HIGH.defaultHz,
 )
+
+/** Bandes de l'égaliseur : fréquence par défaut et bornes de réglage, en Hz (mêmes valeurs que Eq.h). */
+enum class EqBand(val defaultHz: Float, val minHz: Float, val maxHz: Float) {
+    LOW(200f, 40f, 500f), MID(1000f, 200f, 5000f), HIGH(4000f, 1500f, 12000f),
+}
 
 const val EQ_MAX_DB = 12f
 
@@ -233,7 +258,7 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
 
     /** Photo des pistes non vides (overdub actif fusionné) pour sauvegarde. */
     fun snapshotTracks(): List<TrackData?> = tracks.map { tr ->
-        NativeBridge.trackData(handle, tr.index)?.let { TrackData(it, it.size, tr.originT, tr.volume, tr.reverse, tr.pan, tr.reverb, tr.eqLow, tr.eqMid, tr.eqHigh)
+        NativeBridge.trackData(handle, tr.index)?.let { TrackData(it, it.size, tr.originT, tr.volume, tr.reverse, tr.pan, tr.reverb, tr.eqLow, tr.eqMid, tr.eqHigh, tr.eqLowHz, tr.eqMidHz, tr.eqHighHz)
         }
     }
 
@@ -244,6 +269,9 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
                 tracks[i].eqLow = d.eqLow
                 tracks[i].eqMid = d.eqMid
                 tracks[i].eqHigh = d.eqHigh
+                tracks[i].eqLowHz = d.eqLowHz
+                tracks[i].eqMidHz = d.eqMidHz
+                tracks[i].eqHighHz = d.eqHighHz
             }
         }
         NativeBridge.loadCommit(handle, measureLen, loopLen, bpm, beats)
@@ -289,7 +317,7 @@ class LoopEngine private constructor(val sampleRate: Int, trackCount: Int) {
             s
         }
         if (d.eqLow != 0f || d.eqMid != 0f || d.eqHigh != 0f) {
-            NativeBridge.eqLoop(out, sampleRate, d.eqLow, d.eqMid, d.eqHigh)
+            NativeBridge.eqLoop(out, sampleRate, d.eqLow, d.eqMid, d.eqHigh, d.eqLowHz, d.eqMidHz, d.eqHighHz)
         }
         return out
     }

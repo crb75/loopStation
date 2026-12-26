@@ -843,6 +843,67 @@ static void eqIsPerTrackAndMatchesExport() {
     for (float v : live2.outL) CHECK(std::fabs(v) < 0.5f);
 }
 
+static void eqFrequenciesAreAdjustable() {
+    const int len = kSr * 2;
+    auto tone = [&](double hz) {
+        std::vector<float> clip(len);
+        for (int i = 0; i < len; i++) clip[i] = 0.05f * (float) std::sin(2 * M_PI * hz * i / kSr);
+        return clip;
+    };
+    // niveau d'une note de fréquence hz ; band 0..2 reçoit +12 dB à la fréquence bandHz (0 = à plat)
+    auto level = [&](double hz, int band, float bandHz) {
+        Rig r;
+        std::vector<float> clip = tone(hz);
+        r.e.importTrack(0, clip.data(), len);
+        r.run(kBlock);
+        loop::Track &t = r.e.tracks[0];
+        t.volume = 1;
+        if (bandHz > 0) {
+            (band == 0 ? t.eqLow : band == 1 ? t.eqMid : t.eqHigh) = 12;
+            (band == 0 ? t.eqLowHz : band == 1 ? t.eqMidHz : t.eqHighHz) = bandHz;
+        }
+        r.e.allStartStop();
+        r.run(len);
+        r.clearOut();
+        r.run(len);
+        return rmsOf(r.outL, 0, len);
+    };
+    double db12 = std::pow(10.0, 12 / 20.0);
+    // graves : une note à 300 Hz est hors du plateau réglé à 80 Hz, dedans à 500 Hz
+    double flat = level(300, 0, 0);
+    CHECK(level(300, 0, 80) / flat < 1.25);
+    CHECK(level(300, 0, 500) / flat > 2.2);
+    // médiums : la cloche donne ses 12 dB là où on la place
+    flat = level(3000, 1, 0);
+    CHECK_NEAR(level(3000, 1, 3000) / flat, db12, 0.1 * db12);
+    CHECK(level(3000, 1, 1000) / flat < 1.6);
+    // aigus : une note à 2 kHz est dans le plateau réglé à 1,5 kHz, hors de celui à 12 kHz
+    flat = level(2000, 2, 0);
+    CHECK(level(2000, 2, 1500) / flat > 2.2);
+    CHECK(level(2000, 2, 12000) / flat < 1.15);
+    // le rendu d'export suit les mêmes fréquences
+    std::vector<float> file = tone(3000);
+    loop::renderEqLoop(file.data(), len, kSr, 0, 12, 0, 200, 3000, 4000);
+    CHECK_NEAR(rmsOf(file, 0, len) / level(3000, 1, 3000), 1.0, 0.03);
+    // fréquences balayées pendant la lecture, y compris hors bornes : la sortie reste bornée
+    Rig live;
+    std::vector<float> clip = tone(440);
+    live.e.importTrack(0, clip.data(), len);
+    live.run(kBlock);
+    loop::Track &t = live.e.tracks[0];
+    t.volume = 1;
+    t.eqLow = 12; t.eqMid = -12; t.eqHigh = 12;
+    live.e.allStartStop();
+    live.clearOut();
+    for (int k = 0; k < 60; k++) {
+        t.eqLowHz = 1.f + k * 20;
+        t.eqMidHz = 100.f * (1 + k % 60);
+        t.eqHighHz = 1e6f / (1 + k);
+        live.run(1200);
+    }
+    for (float v : live.outL) CHECK(std::isfinite(v) && std::fabs(v) < 0.6f);
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -884,6 +945,7 @@ int main() {
         {"exportReverbMatchesLoopedPlayback", exportReverbMatchesLoopedPlayback},
         {"exportFxMatchesLoopedPlayback", exportFxMatchesLoopedPlayback},
         {"eqIsPerTrackAndMatchesExport", eqIsPerTrackAndMatchesExport},
+        {"eqFrequenciesAreAdjustable", eqFrequenciesAreAdjustable},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {

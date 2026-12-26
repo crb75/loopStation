@@ -52,6 +52,9 @@ struct Track {
     std::atomic<float> eqLow{0.f};
     std::atomic<float> eqMid{0.f};
     std::atomic<float> eqHigh{0.f};
+    std::atomic<float> eqLowHz{Eq3::kLowHz};  // fréquence de chaque bande
+    std::atomic<float> eqMidHz{Eq3::kMidHz};
+    std::atomic<float> eqHighHz{Eq3::kHighHz};
     std::atomic<bool> reverse{false};
     std::atomic<float> peak{0.f};
     std::atomic<bool> needsTrim{false};
