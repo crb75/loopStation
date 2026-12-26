@@ -40,6 +40,7 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 import com.loopstation.audio.COMP_MAX_RATIO
 import com.loopstation.audio.COMP_MIN_THRESHOLD_DB
+import com.loopstation.audio.CompTime
 import com.loopstation.audio.EQ_MAX_DB
 import com.loopstation.audio.EqBand
 
@@ -254,6 +255,12 @@ fun TrackEditDialog(vm: LoopViewModel, track: Track, tick: State<Long>, onClose:
                     value = ratio, valueRange = 1f..COMP_MAX_RATIO, steps = 17,
                     onValueChange = { track.compRatio = (it * 2).roundToInt() / 2f },
                 )
+                CompTimeSlider(S.compAttackLabel(track.compAttack.roundToInt()), CompTime.ATTACK, track.compAttack) {
+                    track.compAttack = it
+                }
+                CompTimeSlider(S.compReleaseLabel(track.compRelease.roundToInt()), CompTime.RELEASE, track.compRelease) {
+                    track.compRelease = it
+                }
                 Text(S.compHelp, fontSize = 12.sp)
 
                 Text(S.pitchTempoSection, fontSize = 12.sp, color = TextDim, modifier = Modifier.padding(top = 8.dp))
@@ -314,6 +321,22 @@ private fun EqBandControls(
             val raw = band.minHz * exp(it * span)
             val step = if (raw < 1000f) 10f else 100f
             onHz(((raw / step).roundToInt() * step).coerceIn(band.minHz, band.maxHz))
+        },
+    )
+}
+
+/** Un temps du compresseur, sur une échelle logarithmique. */
+@Composable
+private fun CompTimeSlider(label: String, time: CompTime, ms: Float, onMs: (Float) -> Unit) {
+    Text(label, color = TextHi)
+    val span = ln(time.maxMs / time.minMs)
+    Slider(
+        value = (ln(ms / time.minMs) / span).coerceIn(0f, 1f),
+        onValueChange = {
+            // arrondi lisible : à 1 ms près sous 20 ms, à 5 ms près sous 200 ms, à 10 ms près au-dessus
+            val raw = time.minMs * exp(it * span)
+            val step = if (raw < 20f) 1f else if (raw < 200f) 5f else 10f
+            onMs(((raw / step).roundToInt() * step).coerceIn(time.minMs, time.maxMs))
         },
     )
 }

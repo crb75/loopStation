@@ -59,6 +59,8 @@ struct Track {
     // Compresseur de la piste, après l'égaliseur : seuil en dB (0 = inactif) et ratio (1 = inactif)
     std::atomic<float> compThreshold{0.f};
     std::atomic<float> compRatio{4.f};
+    std::atomic<float> compAttack{Compressor::kAttackMs};    // millisecondes
+    std::atomic<float> compRelease{Compressor::kReleaseMs};
     std::atomic<bool> reverse{false};
     std::atomic<float> peak{0.f};
     std::atomic<bool> needsTrim{false};

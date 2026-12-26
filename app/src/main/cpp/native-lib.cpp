@@ -153,7 +153,7 @@ enum Param {
     REVERB_SIZE, REVERB_SECONDS,
     T_STATE = 100, T_LEN, T_ORIGIN, T_VOLUME, T_PAN, T_REVERSE, T_PEAK, T_HAS_LAYER, T_LAYER_ON, T_PITCH, T_TEMPO, T_REVERB,
     T_EQ_LOW, T_EQ_MID, T_EQ_HIGH, T_EQ_LOW_HZ, T_EQ_MID_HZ, T_EQ_HIGH_HZ,
-    T_COMP_THRESHOLD, T_COMP_RATIO,
+    T_COMP_THRESHOLD, T_COMP_RATIO, T_COMP_ATTACK, T_COMP_RELEASE,
 };
 enum Command {
     MAIN = 0, STOP, CLEAR, UNDO_REDO, TOGGLE_REVERSE, ALL_START_STOP, CLEAR_ALL, CALIBRATE, RESET_CAL, MAINTENANCE,
@@ -195,6 +195,8 @@ Java_com_loopstation_audio_NativeBridge_get(JNIEnv *, jobject, jlong h, jint id,
             case T_EQ_HIGH_HZ: return t.eqHighHz.load();
             case T_COMP_THRESHOLD: return t.compThreshold.load();
             case T_COMP_RATIO: return t.compRatio.load();
+            case T_COMP_ATTACK: return t.compAttack.load();
+            case T_COMP_RELEASE: return t.compRelease.load();
             default: return 0;
         }
     }
@@ -247,6 +249,11 @@ Java_com_loopstation_audio_NativeBridge_set(JNIEnv *, jobject, jlong h, jint id,
         else if (id == T_EQ_HIGH_HZ) t.eqHighHz = std::clamp((float) v, loop::Eq3::kHighMinHz, loop::Eq3::kHighMaxHz);
         else if (id == T_COMP_THRESHOLD) t.compThreshold = std::clamp((float) v, loop::Compressor::kMinThresholdDb, 0.f);
         else if (id == T_COMP_RATIO) t.compRatio = std::clamp((float) v, 1.f, loop::Compressor::kMaxRatio);
+        else if (id == T_COMP_ATTACK) {
+            t.compAttack = std::clamp((float) v, loop::Compressor::kMinAttackMs, loop::Compressor::kMaxAttackMs);
+        } else if (id == T_COMP_RELEASE) {
+            t.compRelease = std::clamp((float) v, loop::Compressor::kMinReleaseMs, loop::Compressor::kMaxReleaseMs);
+        }
         return;
     }
     bool on = v != 0;
@@ -374,12 +381,13 @@ Java_com_loopstation_audio_NativeBridge_reverbLoop(JNIEnv *env, jobject, jfloatA
 /** Pour les exports : compresse en place data (mono), rendu comme si le son tournait en boucle. */
 JNIEXPORT void JNICALL
 Java_com_loopstation_audio_NativeBridge_compLoop(JNIEnv *env, jobject, jfloatArray data, jint sampleRate,
-                                                 jfloat thresholdDb, jfloat ratio) {
+                                                 jfloat thresholdDb, jfloat ratio, jfloat attackMs,
+                                                 jfloat releaseMs) {
     if (!data) return;
     jsize len = env->GetArrayLength(data);
     jfloat *p = env->GetFloatArrayElements(data, nullptr);
     if (!p) return;
-    loop::renderCompLoop(p, len, sampleRate, thresholdDb, ratio);
+    loop::renderCompLoop(p, len, sampleRate, thresholdDb, ratio, attackMs, releaseMs);
     env->ReleaseFloatArrayElements(data, p, 0);
 }
 

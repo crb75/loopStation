@@ -139,6 +139,8 @@ interface Strings {
     val compOff: String
     fun compThresholdLabel(db: Int): String
     fun compRatioLabel(ratio: Float): String
+    fun compAttackLabel(ms: Int): String
+    fun compReleaseLabel(ms: Int): String
     val compHelp: String
     fun reverbSizeLabel(percent: Int): String
     fun reverbTimeLabel(seconds: Float): String
@@ -284,8 +286,11 @@ private object Fr : Strings {
     override val compOff = "COUPER"
     override fun compThresholdLabel(db: Int) = if (db == 0) "Seuil : 0 dB (inactif)" else "Seuil : $db dB"
     override fun compRatioLabel(ratio: Float) = "Ratio : ${I18n.fmt("%.1f", ratio)}:1"
+    override fun compAttackLabel(ms: Int) = "Attaque : $ms ms"
+    override fun compReleaseLabel(ms: Int) = "Relâchement : $ms ms"
     override val compHelp = "Au-dessus du seuil, le son est tassé selon le ratio ; le niveau est compensé " +
-        "automatiquement, ce qui remonte les passages faibles."
+        "automatiquement, ce qui remonte les passages faibles. Une attaque longue laisse passer le début " +
+        "des notes ; un relâchement long rend le volume plus lentement."
     override fun reverbSizeLabel(percent: Int) = "Taille : $percent %"
     override fun reverbTimeLabel(seconds: Float) = "Durée : ${I18n.fmt("%.1f", seconds)} s"
     override val pitchTempoSection = "Hauteur et tempo — pris en compte avec « Appliquer »"
@@ -419,8 +424,11 @@ private object En : Strings {
     override val compOff = "OFF"
     override fun compThresholdLabel(db: Int) = if (db == 0) "Threshold: 0 dB (off)" else "Threshold: $db dB"
     override fun compRatioLabel(ratio: Float) = "Ratio: ${I18n.fmt("%.1f", ratio)}:1"
+    override fun compAttackLabel(ms: Int) = "Attack: $ms ms"
+    override fun compReleaseLabel(ms: Int) = "Release: $ms ms"
     override val compHelp = "Above the threshold, the sound is squeezed by the ratio; the level is made up " +
-        "automatically, which lifts the quiet parts."
+        "automatically, which lifts the quiet parts. A long attack lets the start of notes through; " +
+        "a long release gives the volume back more slowly."
     override fun reverbSizeLabel(percent: Int) = "Size: $percent%"
     override fun reverbTimeLabel(seconds: Float) = "Decay: ${I18n.fmt("%.1f", seconds)} s"
     override val pitchTempoSection = "Pitch and tempo — taken into account with “Apply”"

@@ -966,6 +966,62 @@ static void compressorIsPerTrackAndMatchesExport() {
     for (float v : live.outL) CHECK(std::isfinite(v) && std::fabs(v) <= 1.f);
 }
 
+static void compressorAttackAndReleaseAreAdjustable() {
+    // Une seconde de son faible, puis une seconde de son fort : on regarde les transitions.
+    const int len = kSr * 2;
+    std::vector<float> clip(len);
+    for (int i = 0; i < len; i++) {
+        clip[i] = (i < kSr ? 0.01f : 0.3f) * (float) std::sin(2 * M_PI * 1000.0 * i / kSr);
+    }
+    auto play = [&](float attackMs, float releaseMs) {
+        Rig r;
+        r.e.importTrack(0, clip.data(), len);
+        r.run(kBlock);
+        loop::Track &t = r.e.tracks[0];
+        t.volume = 1;
+        t.compThreshold = -30;
+        t.compRatio = 8;
+        t.compAttack = attackMs;
+        t.compRelease = releaseMs;
+        r.e.allStartStop();
+        r.run(len);
+        r.clearOut();
+        r.run(len);
+        return r.outL;
+    };
+    // attaque : juste après l'arrivée du son fort, une attaque lente le laisse passer plus fort
+    std::vector<float> fastA = play(1, 120), slowA = play(100, 120);
+    double fastOn = rmsOf(fastA, kSr + 480, kSr + 1920), slowOn = rmsOf(slowA, kSr + 480, kSr + 1920);
+    CHECK(slowOn > 1.5 * fastOn);
+    // une fois installée, la compression est la même
+    CHECK_NEAR(rmsOf(slowA, len - 9600, len) / rmsOf(fastA, len - 9600, len), 1.0, 0.05);
+    // relâchement : juste après le retour au son faible, un relâchement lent le garde tassé plus longtemps
+    std::vector<float> fastR = play(5, 20), slowR = play(5, 1000);
+    double fastOff = rmsOf(fastR, 4800, 9600), slowOff = rmsOf(slowR, 4800, 9600);
+    CHECK(fastOff > 1.5 * slowOff);
+    // le rendu d'export suit les mêmes temps, y compris le relâchement qui déborde de la fin sur le début
+    std::vector<float> file(clip);
+    loop::renderCompLoop(file.data(), len, kSr, -30, 8, 5, 1000);
+    CHECK_NEAR(rmsOf(file, 4800, 9600) / slowOff, 1.0, 0.03);
+    CHECK_NEAR(rmsOf(file, 0, len) / rmsOf(slowR, 0, len), 1.0, 0.03);
+    // temps balayés pendant la lecture, y compris hors bornes : la sortie reste bornée
+    Rig live;
+    live.e.importTrack(0, clip.data(), len);
+    live.run(kBlock);
+    loop::Track &t = live.e.tracks[0];
+    t.volume = 1;
+    t.compThreshold = -40;
+    t.compRatio = 10;
+    live.e.allStartStop();
+    live.clearOut();
+    for (int k = 0; k < 60; k++) {
+        t.compAttack = -5.f + k * 9;
+        t.compRelease = 1e5f / (1 + k * k);
+        live.run(1600);
+    }
+    for (float v : live.outL) CHECK(std::isfinite(v) && std::fabs(v) <= 1.f);
+}
+
 static void calibrationMeasuresRoundTripLatency() {
     Rig r;
     const int delay = 3000;  // la « pièce » renvoie la sortie au micro 3000 frames plus tard
@@ -1009,6 +1065,7 @@ int main() {
         {"eqIsPerTrackAndMatchesExport", eqIsPerTrackAndMatchesExport},
         {"eqFrequenciesAreAdjustable", eqFrequenciesAreAdjustable},
         {"compressorIsPerTrackAndMatchesExport", compressorIsPerTrackAndMatchesExport},
+        {"compressorAttackAndReleaseAreAdjustable", compressorAttackAndReleaseAreAdjustable},
         {"calibrationMeasuresRoundTripLatency", calibrationMeasuresRoundTripLatency},
     };
     for (auto &t : tests) {
